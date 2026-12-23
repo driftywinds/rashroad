@@ -1,0 +1,148 @@
+/* Android host glue: app-private paths, JNI entry points and lifecycle hooks (owner: android).
+ * The Java Activity calls nativeSetPaths once in onCreate and nativeSetPaused from onPause /
+ * onResume. Paths are passed as host strings only and never enter guest memory. */
+#include "android_lifecycle.h"
+#include "api.h"
+#include "audio_mix.h"
+#include "winmm_timer.h"
+
+#include <SDL3/SDL.h>
+#include <jni.h>
+#include <dirent.h>
+#include <stdatomic.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+#include <sys/stat.h>
+
+#if !defined(__ANDROID__)
+/* Host-side syntax probes compile this file for non-Android targets, where SDL_system.h
+ * does not declare the Android-only functions. The real NDK build defines __ANDROID__. */
+extern const char *SDL_GetAndroidInternalStoragePath(void);
+#endif
+
+#ifndef RR_ANDROID_GAMEDATA_DIR
+#define RR_ANDROID_GAMEDATA_DIR "gamedata"
+#endif
+#define RR_ANDROID_PATH_MAX 3600
+
+static _Atomic int g_paused;
+static _Atomic int g_paths_ready;
+static char g_files_dir[RR_ANDROID_PATH_MAX];
+static char g_game_dir[RR_ANDROID_PATH_MAX];
+static char g_save_dir[RR_ANDROID_PATH_MAX];
+static char g_pe_path[RR_ANDROID_PATH_MAX];
+
+int rr_android_is_paused(void)
+{
+    return atomic_load_explicit(&g_paused, memory_order_acquire);
+}
+
+void rr_android_set_paused(int paused)
+{
+    int p = paused ? 1 : 0;
+    /* Publish the flag first so any timer callback or audio pump that races with this call
+     * already sees the new state; then stop the SDL stream and freeze WINMM deadlines. */
+    atomic_store_explicit(&g_paused, p, memory_order_release);
+    rr_audio_set_suspended(p);
+    rr_winmm_timer_set_paused(p);
+}
+
+static int mkdir_private(const char *path)
+{
+    struct stat st;
+    if (mkdir(path, 0700) == 0) {
+        return 1;
+    }
+    return stat(path, &st) == 0 && S_ISDIR(st.st_mode);
+}
+
+/* Finds RoadRash95.exe in the imported folder regardless of ASCII case (SAF providers may
+ * deliver a different spelling from Windows). Host directory only. */
+static int find_pe_ci(char *out, size_t cap)
+{
+    DIR *d = opendir(g_game_dir);
+    struct dirent *e;
+    int ok = 0;
+    if (!d) {
+        return 0;
+    }
+    while ((e = readdir(d)) != NULL) {
+        if (strcasecmp(e->d_name, "RoadRash95.exe") == 0) {
+            ok = snprintf(out, cap, "%s/%s", g_game_dir, e->d_name) < (int)cap;
+            break;
+        }
+    }
+    closedir(d);
+    return ok;
+}
+
+static int apply_files_dir(const char *files_dir)
+{
+    if (!files_dir || !*files_dir || strlen(files_dir) + 32u >= sizeof(g_files_dir)) {
+        return 0;
+    }
+    snprintf(g_files_dir, sizeof(g_files_dir), "%s", files_dir);
+    snprintf(g_game_dir, sizeof(g_game_dir), "%s/%s", files_dir, RR_ANDROID_GAMEDATA_DIR);
+    snprintf(g_save_dir, sizeof(g_save_dir), "%s/saves", files_dir);
+    if (!mkdir_private(g_game_dir) || !mkdir_private(g_save_dir)) {
+        return 0;
+    }
+    /* Game data is read from filesDir/gamedata; saves go to filesDir/saves, never to the
+     * imported folder. hle/common.c reads ROADRASH_PREFS first, platform_sdl3.c uses it too. */
+    setenv("ROADRASH_ROOT", g_game_dir, 1);
+    setenv("ROADRASH_PREFS", g_save_dir, 1);
+    hle_runtime_start(g_game_dir);
+    if (!find_pe_ci(g_pe_path, sizeof(g_pe_path))) {
+        snprintf(g_pe_path, sizeof(g_pe_path), "%s/RoadRash95.exe", g_game_dir);
+    }
+    atomic_store_explicit(&g_paths_ready, 1, memory_order_release);
+    SDL_Log("RoadRash: data=%s saves=%s pe=%s", g_game_dir, g_save_dir, g_pe_path);
+    return 1;
+}
+
+/* Called by android_main.c on the SDL thread. nativeSetPaths normally ran earlier in
+ * onCreate; the SDL internal-storage fallback keeps the entry usable if it did not. */
+const char *rr_android_prepare_main(void)
+{
+    if (!atomic_load_explicit(&g_paths_ready, memory_order_acquire)) {
+        const char *internal = SDL_GetAndroidInternalStoragePath();
+        if (!internal || !apply_files_dir(internal)) {
+            return NULL;
+        }
+    }
+    if (!find_pe_ci(g_pe_path, sizeof(g_pe_path))) {
+        snprintf(g_pe_path, sizeof(g_pe_path), "%s/RoadRash95.exe", g_game_dir);
+    }
+    return g_pe_path;
+}
+
+/* ---- JNI entry points for com.roadrash.port.RoadRashActivity ---------------------------- */
+
+JNIEXPORT void JNICALL Java_com_roadrash_port_RoadRashActivity_nativeSetPaths(
+    JNIEnv *env, jclass clazz, jstring files_dir)
+{
+    const char *utf;
+    (void)clazz;
+    if (!env || !files_dir) {
+        return;
+    }
+    utf = (*env)->GetStringUTFChars(env, files_dir, NULL);
+    if (!utf) {
+        return;
+    }
+    if (!apply_files_dir(utf)) {
+        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION,
+                     "RoadRash: cannot prepare app storage below %s", utf);
+    }
+    (*env)->ReleaseStringUTFChars(env, files_dir, utf);
+}
+
+JNIEXPORT void JNICALL Java_com_roadrash_port_RoadRashActivity_nativeSetPaused(
+    JNIEnv *env, jclass clazz, jboolean paused)
+{
+    (void)env;
+    (void)clazz;
+    rr_android_set_paused(paused ? 1 : 0);
+}

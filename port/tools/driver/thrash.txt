@@ -1,0 +1,10 @@
+3500 key down 32
+3600 key up 32
+5500 key down 32
+5600 key up 32
+9500 mouse move 60 431
+10500 mouse down 0
+10700 mouse up 0
+14000 mouse move 200 431
+15500 mouse move 340 431
+17000 mouse move 520 431

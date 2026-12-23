@@ -1,0 +1,10 @@
+<resources>
+    <string name="app_name">Road Rash</string>
+    <string name="import_title">Game files needed</string>
+    <string name="import_message">Road Rash for Android reads its data from app-private storage. Choose the folder that contains RoadRash95.exe, DATA, AUDIO, IMAGES and TEXT. Files are copied into the app; videos (VIDEO, VIDEO_UP) are skipped because they are not played yet. A full import is about 181 MB without videos.</string>
+    <string name="import_choose">Choose folder</string>
+    <string name="import_done">Imported %1$d files. Restart the app if the game does not begin.</string>
+    <string name="import_failed">Import failed: %1$s</string>
+    <string name="import_canceled">Import canceled.</string>
+    <string name="import_running">Copying game files…</string>
+</resources>

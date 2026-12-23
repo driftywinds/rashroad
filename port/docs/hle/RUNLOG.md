@@ -1,0 +1,32 @@
+# HLE run log — recompiled development binary only
+
+The original `RoadRash95.exe` was never started. Its bytes are read statically only.
+
+| Time (local) | Event / farthest reached | Action / evidence |
+|---|---|---|
+| 14:55 | `port/recomp/cache/obj/output.exe` exits -1073740791 | Before guest entry: `rr_load_pe` got malformed built-in path (single backslash escapes), `evidence/run00.stderr.txt`. Lead permits explicit argv. |
+| 15:04 | Integrated translation emits 8,192 roots; whole-build pause | `evidence/build01.log`: missing recomp/src/gen_imports.py at the new location. `build.ps1` changed to omit a noncompiling HLE/platform .c (translated stubs then abort), fresh object directory. |
+| 15:05–15:14 | Generated code compile stops before linked runner | `evidence/build03.log`–`build06.log`: missing cache directory fixed in gen_imports; first run emitted 8,192 roots repeatedly hitting undeclared `goto` labels; later 6,550-root generation hits unhandled RCX garbage labels. At most 2 generated-object units appeared; no rrsim.exe, no import called. |
+| 15:17 | 43 chunks/6,550 functions compile 51 objects | `evidence/build07.log`: funcs_51.c:3863 call to undeclared fn_0040259f (also 00402d8d,00402f7c,004029c3,00402b6c); translator's funcs.h only declarations of roots, not direct call targets. Core notified with exact fix. |
+| 15:19 | After direct-call generation changed: 57 chunks/7,959 roots; compile stops again | `evidence/build08.log`: funcs_02.c:10786 undeclared `goto L_8b5011be` (original immediate bits); no successful full link or import execution. |
+| 15:25 | Isolated portable M2 API stack/time test, not integrated import | `tests/hle/m2_probe.c` actual runtime mem/cpu with explicit link-only stubs for locks/dispatch; `M2 guest-stack/pointer tests 11 pass 0 fail`. Only twelve primitive functions, no thread/file/process lifetime or integration claim. |
+| 15:29 | After root validation changed: 43 chunks/6,564 roots | `evidence/build10.log`: funcs_01.c:2218/7935 missing labels `00436605`/`00461df0`; reported to core. No import executed; job continues. |
+| 16:20 | Baseline build failed in label verification (6 failures) | `evidence/build-kernelbaseline.log`; generated/funcs_*.c were gone, no linked runner. Kernel layer rewritten meanwhile. |
+| 16:37 | k32 layer links; full runner built (11,094,528 bytes) | `evidence/build-kernel02.log`. My `hle/k32_*.c` + `platform/os_win32.c` compile and link. |
+| 16:41 | First imports executed, then stopped at unregistered continuation | recomp-core log: GetSystemTimeAsFileTime, GetCurrentThreadId, GetCurrentProcessId, QueryPerformanceCounter via `k32_time.c`, return to 0x489eea not registered. Fixed by recomp-core dispatch roots. |
+| 16:48 | Run stops at `xorps xmm0,xmm0` 0x489e74 | Translator SSE work by insn2; not HLE. |
+| 17:12 | Run stops at access violation, guest eip 0x4893e0, ESP in main stack | `evidence/run-kernel02.txt`; recomp-core installed TEB base 0x1e000000 and continued. |
+| 17:13 | Run reaches LoadLibraryExW with flags 0x800 (LOAD_LIBRARY_SEARCH_SYSTEM32) | `evidence/run-kernel03.txt` (earlier crash diag); accepted search flags in k32_proc.c and added api-ms-win-core API-set aliases for CRT delay-load. |
+| 17:16 | Run reaches CRT delay-load; stops 0xC00000FD stack overflow | `evidence/run-kernel04.txt`, log `recomp/logs/run-20261223-171657.err.log`: repeated LoadLibraryExW(f00000f8) → 0x495635 → GetLastError. Reported to recomp-core: generated fn_00495635 starts at L_00495610 (loop top), so the 0x495635 return-address continuation re-enters the loop; needs continuation basic-block split. |
+| 17:45–18:05 | Translator continuation entry order fixed; later core2 replaced return-dispatch with CALL/RET model | x86c_paths.py: entry label first + fallthrough labels (kernel2); core2 runtime/guest.c/dispatch.c rewrite. hle.h hle_ret now sets c->eip to the popped return address; k32_thread uses rr_guest_stack_alloc/rr_cpu_set_stack. |
+| 18:27 | CRT init runs; PEB/TEB read at 0x4e0e22 crashed at guest 0x10 → core2 added PEB, ProcessParameters, per-thread TEB | `evidence/run-kernel09-trace.txt`, `run-kernel10.txt`; after the PEB fix the run reaches game startup/registry checks. |
+| 18:36 | Install check: game opens `HKLM\SOFTWARE\Electronic Arts\RoadRash 95`; empty store → MessageBox "Warning" / "Could not find RoadRash CD-ROM." | `evidence/run-kernel11.txt`, `run-kernel12.txt`. Seed file `<parent>\rr_save\registry.dat` (prefs dir; `ROADRASH_PREFS` overrides) with key chain and `Language`=REG_SZ "English", `Path`=REG_SZ `<game folder>`. |
+| 18:42 | Language init needs `Text\ENU.DLL` (resource-only, 88 RT_STRING blocks): `LoadLibraryA` ignored it, `LoadStringA` used main-exe resources → "Can not find primary language file." | `evidence/run-kernel15.err`. Fixed: k32_proc maps game `TEXT\*.DLL` PE32 into a guest VA from the k32 virtual arena (headers+sections+base relocations) and returns its base as HMODULE; video2 made `user32.c` resource lookup take hInstance. |
+| 18:53 | Run passes language/font init: LoadStringA from ENU resources, AddFontResourceA(Text/*.dll), joySetCapture, InitCommonControls ord17. Stops at `[hle] fatal: IDirectDrawSurface::24` | `evidence/run-kernel17.err`, `run-kernel20.txt`. Slot 24 = IsLost; reported to video2. run.ps1 again sets ROADRASH_ROOT (its removal made cwd=port look for a missing install → earlier "Warning"). |
+| 18:51 | After video2 added DDraw status/query slots: game enters its message pump (PeekMessageA → TranslateMessage → DispatchMessageA → DefWindowProcA → Sleep repeated), then stops at `[rr] fatal: guest_call: guest stack pointer 00000000 is invalid` | `evidence/run-kernel21.txt`, log run-20261223-185131.err.log. Trace shows the WinMM timer thread's `winmm_timer.c timer_thread_main` creates rr_cpu_new() without a guest stack; audio2 notified to call rr_guest_stack_alloc + rr_cpu_set_stack. Kernel reg_load now seeds the install key defaults, so no hand-written registry file is required. |
+
+Static startup evidence (candidate exported-instruction analysis, not proof of dynamic order):
+`startup_calls.tsv`; 700 exported functions traversed, 0x410b20 reached as a candidate. Direct
+IAT calls at 0x489e7d GetSystemTimeAsFileTime, 0x489e8c GetCurrentThreadId, 0x489e95
+GetCurrentProcessId, 0x489ea2 QueryPerformanceCounter; 0x48a141 GetStartupInfoW, then
+0x48a16d GetModuleHandleW. These are exported-call associations, not full reachable order.

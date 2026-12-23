@@ -1,0 +1,7 @@
+0 text Electronic Arts
+800 key down 32
+900 key up 32
+2500 mouse move 60 431
+5000 key down 32
+5100 key up 32
+14000 quit

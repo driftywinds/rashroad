@@ -1,0 +1,14 @@
+
+bool __cdecl
+__crt_stdio_output::is_wide_character_specifier<char>
+          (__uint64 param_1,char param_2,length_modifier param_3)
+
+{
+  if ((param_3 == 2) ||
+     (((param_3 != 3 && (param_3 != 0xc)) &&
+      ((param_3 == 0xd || ((param_2 == 'c' || (param_2 == 's')))))))) {
+    return false;
+  }
+  return true;
+}
+

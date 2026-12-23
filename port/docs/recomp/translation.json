@@ -1,0 +1,22 @@
+{
+ "insns_decoded": 288793,
+ "insns_emitted": 7191,
+ "roots": 7191,
+ "chunks": 32,
+ "bytes": {
+  "p": 205601,
+  "c": 796272,
+  "u": 50551,
+  "j": 4344
+ },
+ "tables": 143,
+ "traps": 216,
+ "discovery_s": 33.32,
+ "translate_s": 17.08,
+ "flags_elided": 25354,
+ "root_sources": {
+  "initial_seeds": 6560,
+  "reloc_added": 594,
+  "call_added": 37
+ }
+}

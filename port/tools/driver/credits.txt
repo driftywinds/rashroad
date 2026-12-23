@@ -1,0 +1,3 @@
+0 text Electronic Arts
+800 key down 32
+900 key up 32

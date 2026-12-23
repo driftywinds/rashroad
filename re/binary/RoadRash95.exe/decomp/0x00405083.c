@@ -1,0 +1,15 @@
+
+void __math_exit(void)
+
+{
+  ushort in_FPUStatusWord;
+  ushort unaff_retaddr;
+  
+  if (((unaff_retaddr == 0x27f) || ((unaff_retaddr & 0x20) == 0)) ||
+     ((in_FPUStatusWord & 0x20) == 0)) {
+    return;
+  }
+  __startOneArgErrorHandling();
+  return;
+}
+

@@ -1,0 +1,23 @@
+
+undefined4 ___vcrt_initialize_locks(void)
+
+{
+  int iVar1;
+  uint uVar2;
+  undefined *puVar3;
+  
+  puVar3 = &DAT_005d5680;
+  uVar2 = 0;
+  do {
+    iVar1 = ___vcrt_InitializeCriticalSectionEx(puVar3,4000,0);
+    if (iVar1 == 0) {
+      ___vcrt_uninitialize_locks();
+      return 0;
+    }
+    DAT_005d5698 = DAT_005d5698 + 1;
+    uVar2 = uVar2 + 0x18;
+    puVar3 = puVar3 + 0x18;
+  } while (uVar2 < 0x18);
+  return 1;
+}
+

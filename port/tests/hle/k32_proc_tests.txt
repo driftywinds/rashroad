@@ -1,0 +1,3 @@
+FAIL line 17 c->gpr[4]==a+4
+FAIL line 22 c->gpr[0]==8&&rd16(0x60001000+16)==0
+proc helpers direct-frame 14 pass 2 fail

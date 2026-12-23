@@ -1,0 +1,32 @@
+
+undefined4
+FUN_00497d5a(undefined1 param_1,undefined4 param_2,int param_3,int param_4,int param_5,
+            undefined1 param_6)
+
+{
+  undefined4 uVar1;
+  undefined4 *local_24;
+  int local_20;
+  undefined1 *local_1c;
+  undefined4 *local_18;
+  undefined1 *local_14;
+  int local_10;
+  int local_c [2];
+  
+  if ((param_3 == 0) || (param_4 == 0)) {
+    *(undefined1 *)(param_5 + 0x1c) = 1;
+    *(undefined4 *)(param_5 + 0x18) = 0x16;
+    thunk_FUN_004dbe5a(0,0,0,0,0,param_5);
+    return 0xffffffff;
+  }
+  local_24 = &param_3;
+  local_c[0] = param_3;
+  local_20 = param_5;
+  local_1c = &param_1;
+  local_18 = &param_4;
+  local_14 = &param_6;
+  local_10 = param_3;
+  uVar1 = operator()<>(&local_10,&local_24,local_c);
+  return uVar1;
+}
+

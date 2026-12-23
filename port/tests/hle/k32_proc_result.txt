@@ -1,0 +1,6 @@
+STARTUP eax=0 esp=210008 a=210000
+FAIL line 18 c->gpr[4]==a+4
+CMDA eax=51000200 esp=210004 a=210000
+FAIL line 24 c->gpr[0]==8
+FAIL line 24 rd16(0x60001000+16)==0
+proc helpers direct-frame 16 pass 3 fail

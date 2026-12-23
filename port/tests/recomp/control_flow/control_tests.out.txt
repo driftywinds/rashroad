@@ -1,0 +1,14 @@
+PASS nested_calls         eax=0000000d esp_delta=4
+PASS recursion            eax=000002d0 esp_delta=4
+PASS loop_with_calls      eax=0000000f esp_delta=4
+PASS ret_n                eax=00000007 esp_delta=4
+PASS tail_jumps           eax=0000000a esp_delta=4
+PASS jump_table           eax=0000001e esp_delta=4
+PASS indirect_call        eax=0000000f esp_delta=4
+PASS guest_call_callback  callback eax=0000000c esp=1bf88f00
+PASS dead_flag_chain      eax=00013339 esp_delta=4
+PASS inc_preserves_cf     eax=12345678 esp_delta=4
+PASS adc_dead_flags       eax=00000007 esp_delta=4
+PASS shift_zero_preserve  eax=00001234 esp_delta=4
+PASS shift_final_flags    eax=00000010 esp_delta=4
+control-flow summary: 13 cases, 0 failures

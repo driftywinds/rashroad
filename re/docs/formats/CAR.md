@@ -1,0 +1,5 @@
+# CAR — vehicle resources
+
+**OPEN in phase2.** All five originals are in `DATA/CARS/`: CANYN, CITY, HIWAY, MEDLY, NAPA, 101212–107680 bytes, total526,248 bytes. Their stems match `DATA/COURSES` sibling `.CRS` files and some `.BOB` horizon art. See [inventory.csv](../../assets/inventory.csv) for hashes. The EXE has raw ASCII `.CAR` at RVA0x1058D4 and nearby `HiResCars` selector; strings and loading routines suggest the family is selected from game content, not that every `.CAR` is an ordinary volume/container.
+
+No new CAR offset table, embedded record map, pixel decoding or semantic vehicle schema was established in phase2; earlier initial-structure notes remain discovery-only and are not canonical parsers. Sibling extension `.CRS` is separate and is not CRSR just because the letters are similar. RSC metadata work does not establish track geometry or vehicle side data. [Road geometry remains OPEN](../ROAD_GEOMETRY.md). For static recompilation use original consumers rather than image/formula guesses. No image claim until tested.

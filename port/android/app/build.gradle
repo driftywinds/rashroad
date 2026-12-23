@@ -1,0 +1,84 @@
+// Road Rash port: Android application module (arm64-v8a only, minSdk 26).
+// Versions are pinned to what the official Android SDK repository manifest offered on 2026-12-23:
+//   AGP 9.5.3 needs Gradle >= 9.6.0 and JDK >= 17; its default SDK Build Tools are 36.0.0.
+//   NDK 28.2.13676358 (r28c) and CMake 4.1.2 are installed as SDK packages; NDK r28 links arm64
+//   shared libraries with 16 KB ELF alignment by default (we also pass max-page-size explicitly).
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace = 'com.roadrash.port'
+    compileSdk = 36
+    buildToolsVersion = '36.0.0'
+    ndkVersion = '28.2.13676358'
+
+    defaultConfig {
+        applicationId = 'com.roadrash.port'
+        minSdk = 26
+        targetSdk = 36
+        versionCode = (System.getenv('RR_VERSION_CODE') ?: '1').toInteger()
+        versionName = System.getenv('RR_VERSION_NAME') ?: '0.1.0-dev'
+
+        ndk {
+            abiFilters = ['arm64-v8a']
+        }
+        externalNativeBuild {
+            cmake {
+                arguments = ['-DANDROID_STL=c++_static']
+                abiFilters = ['arm64-v8a']
+            }
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = file('src/main/cpp/CMakeLists.txt')
+            version = '4.1.2'
+        }
+    }
+
+    // Upload key: RR_KEYSTORE (path), RR_KEYSTORE_PASSWORD, RR_KEY_ALIAS, RR_KEY_PASSWORD.
+    // .github/workflows/android-release.yml sets them from GitHub secrets. Never commit the key.
+    def keystorePath = System.getenv('RR_KEYSTORE')
+    signingConfigs {
+        if (keystorePath) {
+            release {
+                storeFile = file(keystorePath)
+                storePassword = System.getenv('RR_KEYSTORE_PASSWORD')
+                keyAlias = System.getenv('RR_KEY_ALIAS')
+                keyPassword = System.getenv('RR_KEY_PASSWORD')
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            minifyEnabled = false
+            debuggable = true
+        }
+        release {
+            if (keystorePath) {
+                signingConfig = signingConfigs.release
+            }
+            minifyEnabled = false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    packaging {
+        jniLibs {
+            // Uncompressed and 16 KB-aligned inside the APK for devices with 16 KB pages.
+            useLegacyPackaging = false
+        }
+    }
+
+    lint {
+        abortOnError = false
+    }
+}

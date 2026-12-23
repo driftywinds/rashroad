@@ -1,0 +1,5 @@
+# CRS — track/road resource family
+
+**OPEN.** Five original `.CRS`, in `DATA/COURSES/`: CANYN, CITY, HIWAY, MEDLY, NAPA; 60048,61356,77828,91780,80896 bytes respectively; total371,908 bytes. The EXE references `.CRS` at RVA0x105754, next to `Data/` and `Hi`/`HiRes` paths in the vicinity of strings used for resource selection. Do not confuse them with `.RSC` which is a CRSR library, or with `.CAR` vehicle family. The naming strongly suggests course-resource candidates, **not enough evidence to classify exact tracks or geometry charts from name/size**.
+
+Investigation did not get to a verified loader call or CRS byte header. [Track/road geometry location](../ROAD_GEOMETRY.md) lists what is and is not proven: no verified extraction of road charts from these five files yet. A developer should read actual magic bytes and bounded decode of asset header, then follow runtime CRS consumer in read-only decompile. Do not invent track vertices/order from raw file size. Unresolved content is deliberately exposed rather than converting bytes into plausible sprite/geometry arrays that fail a strict consumer test.

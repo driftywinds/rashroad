@@ -1,0 +1,34 @@
+
+bool __thiscall
+__crt_stdio_input::input_processor<char,__crt_stdio_input::stream_input_adapter<char>_>::
+write_character(input_processor<char,__crt_stdio_input::stream_input_adapter<char>_> *this,
+               wchar_t *param_1,uint param_2,wchar_t **param_3,uint *param_4,char param_5)
+
+{
+  ushort *puVar1;
+  int iVar2;
+  input_processor<char,__crt_stdio_input::stream_input_adapter<char>_> *piStack_c;
+  undefined2 uStack_8;
+  undefined2 uStack_6;
+  
+  uStack_6 = (undefined2)((uint)this >> 0x10);
+  uStack_8 = (ushort)(byte)param_5;
+  piStack_c = this;
+  puVar1 = ___pctype_func();
+  if ((short)puVar1[(byte)param_5] < 0) {
+    iVar2 = thunk_FUN_004e47f2(*(undefined4 *)(this + 8));
+    if (iVar2 != -1) {
+      *(int *)(this + 0xc) = *(int *)(this + 0xc) + 1;
+    }
+    uStack_8 = CONCAT11((char)iVar2,(undefined1)uStack_8);
+  }
+  piStack_c = (input_processor<char,__crt_stdio_input::stream_input_adapter<char>_> *)
+              CONCAT22(piStack_c._2_2_,0x3f);
+  thunk_FUN_004df33e(&piStack_c,&uStack_8,*(undefined4 *)(**(int **)(this + 0x60) + 4),
+                     *(int **)(this + 0x60));
+  **param_3 = (short)param_5;
+  *param_3 = *param_3 + 1;
+  *param_4 = *param_4 - 1;
+  return true;
+}
+

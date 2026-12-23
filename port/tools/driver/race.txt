@@ -1,0 +1,15 @@
+0 text Electronic Arts
+800 key down 32
+900 key up 32
+0 text The arcade
+1500 mouse move 60 431
+2500 mouse down 0
+2700 mouse up 0
+6000 mouse move 62 432
+7500 mouse down 0
+7700 mouse up 0
+18000 key down 38
+26000 key down 37
+26400 key up 37
+30000 key down 39
+30400 key up 39

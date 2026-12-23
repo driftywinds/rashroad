@@ -1,0 +1,2445 @@
+[
+ {
+  "dll": "KERNEL32.dll",
+  "api": "SetCommMask",
+  "iat_va": "0x0061C228",
+  "iat_rva": "0x21c228",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "SetCommState",
+  "iat_va": "0x0061C22C",
+  "iat_rva": "0x21c22c",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "SetCommTimeouts",
+  "iat_va": "0x0061C230",
+  "iat_rva": "0x21c230",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "lstrcpyA",
+  "iat_va": "0x0061C234",
+  "iat_rva": "0x21c234",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "BuildCommDCBA",
+  "iat_va": "0x0061C238",
+  "iat_rva": "0x21c238",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "MultiByteToWideChar",
+  "iat_va": "0x0061C23C",
+  "iat_rva": "0x21c23c",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "WriteConsoleW",
+  "iat_va": "0x0061C240",
+  "iat_rva": "0x21c240",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "HeapSize",
+  "iat_va": "0x0061C244",
+  "iat_rva": "0x21c244",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "FlushFileBuffers",
+  "iat_va": "0x0061C248",
+  "iat_rva": "0x21c248",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "GetFileAttributesExW",
+  "iat_va": "0x0061C24C",
+  "iat_rva": "0x21c24c",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "SetEndOfFile",
+  "iat_va": "0x0061C250",
+  "iat_rva": "0x21c250",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "SetConsoleCtrlHandler",
+  "iat_va": "0x0061C254",
+  "iat_rva": "0x21c254",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "GetProcessHeap",
+  "iat_va": "0x0061C258",
+  "iat_rva": "0x21c258",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "GetStringTypeW",
+  "iat_va": "0x0061C25C",
+  "iat_rva": "0x21c25c",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "SetStdHandle",
+  "iat_va": "0x0061C260",
+  "iat_rva": "0x21c260",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "SetEnvironmentVariableW",
+  "iat_va": "0x0061C264",
+  "iat_rva": "0x21c264",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "FreeEnvironmentStringsW",
+  "iat_va": "0x0061C268",
+  "iat_rva": "0x21c268",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "GetEnvironmentStringsW",
+  "iat_va": "0x0061C26C",
+  "iat_rva": "0x21c26c",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "WideCharToMultiByte",
+  "iat_va": "0x0061C270",
+  "iat_rva": "0x21c270",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "GetCommandLineW",
+  "iat_va": "0x0061C274",
+  "iat_rva": "0x21c274",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "GetCommandLineA",
+  "iat_va": "0x0061C278",
+  "iat_rva": "0x21c278",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "GetCPInfo",
+  "iat_va": "0x0061C27C",
+  "iat_rva": "0x21c27c",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "GetOEMCP",
+  "iat_va": "0x0061C280",
+  "iat_rva": "0x21c280",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "GetACP",
+  "iat_va": "0x0061C284",
+  "iat_rva": "0x21c284",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "IsValidCodePage",
+  "iat_va": "0x0061C288",
+  "iat_rva": "0x21c288",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "FindNextFileW",
+  "iat_va": "0x0061C28C",
+  "iat_rva": "0x21c28c",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "FindFirstFileExW",
+  "iat_va": "0x0061C290",
+  "iat_rva": "0x21c290",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "FindClose",
+  "iat_va": "0x0061C294",
+  "iat_rva": "0x21c294",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "OutputDebugStringW",
+  "iat_va": "0x0061C298",
+  "iat_rva": "0x21c298",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "EnumSystemLocalesW",
+  "iat_va": "0x0061C29C",
+  "iat_rva": "0x21c29c",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "IsValidLocale",
+  "iat_va": "0x0061C2A0",
+  "iat_rva": "0x21c2a0",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "GetLocaleInfoW",
+  "iat_va": "0x0061C2A4",
+  "iat_rva": "0x21c2a4",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "LCMapStringW",
+  "iat_va": "0x0061C2A8",
+  "iat_rva": "0x21c2a8",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "CompareStringW",
+  "iat_va": "0x0061C2AC",
+  "iat_rva": "0x21c2ac",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "GetTimeFormatW",
+  "iat_va": "0x0061C2B0",
+  "iat_rva": "0x21c2b0",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "GetDateFormatW",
+  "iat_va": "0x0061C2B4",
+  "iat_rva": "0x21c2b4",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "VirtualProtect",
+  "iat_va": "0x0061C2B8",
+  "iat_rva": "0x21c2b8",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "InitializeCriticalSectionEx",
+  "iat_va": "0x0061C2BC",
+  "iat_rva": "0x21c2bc",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "IsThreadAFiber",
+  "iat_va": "0x0061C2C0",
+  "iat_rva": "0x21c2c0",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "FlsFree",
+  "iat_va": "0x0061C2C4",
+  "iat_rva": "0x21c2c4",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "FlsSetValue",
+  "iat_va": "0x0061C2C8",
+  "iat_rva": "0x21c2c8",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "FlsGetValue",
+  "iat_va": "0x0061C2CC",
+  "iat_rva": "0x21c2cc",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "GetFileSize",
+  "iat_va": "0x0061C2D0",
+  "iat_rva": "0x21c2d0",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "GetTempPathW",
+  "iat_va": "0x0061C2D4",
+  "iat_rva": "0x21c2d4",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "HeapReAlloc",
+  "iat_va": "0x0061C2D8",
+  "iat_rva": "0x21c2d8",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "GetFileSizeEx",
+  "iat_va": "0x0061C2DC",
+  "iat_rva": "0x21c2dc",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "GetConsoleOutputCP",
+  "iat_va": "0x0061C2E0",
+  "iat_rva": "0x21c2e0",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "HeapAlloc",
+  "iat_va": "0x0061C2E4",
+  "iat_rva": "0x21c2e4",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "SetupComm",
+  "iat_va": "0x0061C2E8",
+  "iat_rva": "0x21c2e8",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "ReadConsoleW",
+  "iat_va": "0x0061C2EC",
+  "iat_rva": "0x21c2ec",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "GetConsoleMode",
+  "iat_va": "0x0061C2F0",
+  "iat_rva": "0x21c2f0",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "GetFileType",
+  "iat_va": "0x0061C2F4",
+  "iat_rva": "0x21c2f4",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "CreateFileW",
+  "iat_va": "0x0061C2F8",
+  "iat_rva": "0x21c2f8",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "SetFilePointerEx",
+  "iat_va": "0x0061C2FC",
+  "iat_rva": "0x21c2fc",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "GetModuleFileNameW",
+  "iat_va": "0x0061C300",
+  "iat_rva": "0x21c300",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "GetStdHandle",
+  "iat_va": "0x0061C304",
+  "iat_rva": "0x21c304",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "FreeLibraryAndExitThread",
+  "iat_va": "0x0061C308",
+  "iat_rva": "0x21c308",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "ResumeThread",
+  "iat_va": "0x0061C30C",
+  "iat_rva": "0x21c30c",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "ExitThread",
+  "iat_va": "0x0061C310",
+  "iat_rva": "0x21c310",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "GetModuleHandleExW",
+  "iat_va": "0x0061C314",
+  "iat_rva": "0x21c314",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "ExitProcess",
+  "iat_va": "0x0061C318",
+  "iat_rva": "0x21c318",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "EncodePointer",
+  "iat_va": "0x0061C31C",
+  "iat_rva": "0x21c31c",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "LoadLibraryExW",
+  "iat_va": "0x0061C320",
+  "iat_rva": "0x21c320",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "GetProcAddress",
+  "iat_va": "0x0061C324",
+  "iat_rva": "0x21c324",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "FreeLibrary",
+  "iat_va": "0x0061C328",
+  "iat_rva": "0x21c328",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "TlsFree",
+  "iat_va": "0x0061C32C",
+  "iat_rva": "0x21c32c",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "TlsSetValue",
+  "iat_va": "0x0061C330",
+  "iat_rva": "0x21c330",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "TlsGetValue",
+  "iat_va": "0x0061C334",
+  "iat_rva": "0x21c334",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "TlsAlloc",
+  "iat_va": "0x0061C338",
+  "iat_rva": "0x21c338",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "InitializeCriticalSectionAndSpinCount",
+  "iat_va": "0x0061C33C",
+  "iat_rva": "0x21c33c",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "SetLastError",
+  "iat_va": "0x0061C340",
+  "iat_rva": "0x21c340",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "RtlUnwind",
+  "iat_va": "0x0061C344",
+  "iat_rva": "0x21c344",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "InterlockedFlushSList",
+  "iat_va": "0x0061C348",
+  "iat_rva": "0x21c348",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "InterlockedPushEntrySList",
+  "iat_va": "0x0061C34C",
+  "iat_rva": "0x21c34c",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "RaiseException",
+  "iat_va": "0x0061C350",
+  "iat_rva": "0x21c350",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "GetModuleHandleW",
+  "iat_va": "0x0061C354",
+  "iat_rva": "0x21c354",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "GetStartupInfoW",
+  "iat_va": "0x0061C358",
+  "iat_rva": "0x21c358",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "IsDebuggerPresent",
+  "iat_va": "0x0061C35C",
+  "iat_rva": "0x21c35c",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "InitializeSListHead",
+  "iat_va": "0x0061C360",
+  "iat_rva": "0x21c360",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "GetSystemTimeAsFileTime",
+  "iat_va": "0x0061C364",
+  "iat_rva": "0x21c364",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "GetCurrentProcessId",
+  "iat_va": "0x0061C368",
+  "iat_rva": "0x21c368",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "IsProcessorFeaturePresent",
+  "iat_va": "0x0061C36C",
+  "iat_rva": "0x21c36c",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "TerminateProcess",
+  "iat_va": "0x0061C370",
+  "iat_rva": "0x21c370",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "SetUnhandledExceptionFilter",
+  "iat_va": "0x0061C374",
+  "iat_rva": "0x21c374",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "UnhandledExceptionFilter",
+  "iat_va": "0x0061C378",
+  "iat_rva": "0x21c378",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "GetCommState",
+  "iat_va": "0x0061C37C",
+  "iat_rva": "0x21c37c",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "SetThreadPriority",
+  "iat_va": "0x0061C380",
+  "iat_rva": "0x21c380",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "GetCurrentThread",
+  "iat_va": "0x0061C384",
+  "iat_rva": "0x21c384",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "SetEvent",
+  "iat_va": "0x0061C388",
+  "iat_rva": "0x21c388",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "CreateEventA",
+  "iat_va": "0x0061C38C",
+  "iat_rva": "0x21c38c",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "ResetEvent",
+  "iat_va": "0x0061C390",
+  "iat_rva": "0x21c390",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "CancelIo",
+  "iat_va": "0x0061C394",
+  "iat_rva": "0x21c394",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "CancelIoEx",
+  "iat_va": "0x0061C398",
+  "iat_rva": "0x21c398",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "GetOverlappedResult",
+  "iat_va": "0x0061C39C",
+  "iat_rva": "0x21c39c",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "SetPriorityClass",
+  "iat_va": "0x0061C3A0",
+  "iat_rva": "0x21c3a0",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "GetCurrentProcess",
+  "iat_va": "0x0061C3A4",
+  "iat_rva": "0x21c3a4",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "DeleteCriticalSection",
+  "iat_va": "0x0061C3A8",
+  "iat_rva": "0x21c3a8",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "InitializeCriticalSection",
+  "iat_va": "0x0061C3AC",
+  "iat_rva": "0x21c3ac",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "QueryPerformanceFrequency",
+  "iat_va": "0x0061C3B0",
+  "iat_rva": "0x21c3b0",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "GetFullPathNameA",
+  "iat_va": "0x0061C3B4",
+  "iat_rva": "0x21c3b4",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "GetDriveTypeA",
+  "iat_va": "0x0061C3B8",
+  "iat_rva": "0x21c3b8",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "GetExitCodeThread",
+  "iat_va": "0x0061C3BC",
+  "iat_rva": "0x21c3bc",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "TerminateThread",
+  "iat_va": "0x0061C3C0",
+  "iat_rva": "0x21c3c0",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "GetUserDefaultLCID",
+  "iat_va": "0x0061C3C4",
+  "iat_rva": "0x21c3c4",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "GetLocaleInfoA",
+  "iat_va": "0x0061C3C8",
+  "iat_rva": "0x21c3c8",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "LoadLibraryA",
+  "iat_va": "0x0061C3CC",
+  "iat_rva": "0x21c3cc",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "ReadFile",
+  "iat_va": "0x0061C3D0",
+  "iat_rva": "0x21c3d0",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "GetCurrentThreadId",
+  "iat_va": "0x0061C3D4",
+  "iat_rva": "0x21c3d4",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "WriteFile",
+  "iat_va": "0x0061C3D8",
+  "iat_rva": "0x21c3d8",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "QueryPerformanceCounter",
+  "iat_va": "0x0061C3DC",
+  "iat_rva": "0x21c3dc",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "CreateSemaphoreA",
+  "iat_va": "0x0061C3E0",
+  "iat_rva": "0x21c3e0",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "DeviceIoControl",
+  "iat_va": "0x0061C3E4",
+  "iat_rva": "0x21c3e4",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "CreateFileA",
+  "iat_va": "0x0061C3E8",
+  "iat_rva": "0x21c3e8",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "GlobalFree",
+  "iat_va": "0x0061C3EC",
+  "iat_rva": "0x21c3ec",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "GlobalHandle",
+  "iat_va": "0x0061C3F0",
+  "iat_rva": "0x21c3f0",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "GlobalLock",
+  "iat_va": "0x0061C3F4",
+  "iat_rva": "0x21c3f4",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "GlobalUnlock",
+  "iat_va": "0x0061C3F8",
+  "iat_rva": "0x21c3f8",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "GlobalAlloc",
+  "iat_va": "0x0061C3FC",
+  "iat_rva": "0x21c3fc",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "LocalFree",
+  "iat_va": "0x0061C400",
+  "iat_rva": "0x21c400",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "LocalSize",
+  "iat_va": "0x0061C404",
+  "iat_rva": "0x21c404",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "LocalAlloc",
+  "iat_va": "0x0061C408",
+  "iat_rva": "0x21c408",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "CreateProcessA",
+  "iat_va": "0x0061C40C",
+  "iat_rva": "0x21c40c",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "GetLastError",
+  "iat_va": "0x0061C410",
+  "iat_rva": "0x21c410",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "GetTickCount",
+  "iat_va": "0x0061C414",
+  "iat_rva": "0x21c414",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "LeaveCriticalSection",
+  "iat_va": "0x0061C418",
+  "iat_rva": "0x21c418",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "CreateFileMappingA",
+  "iat_va": "0x0061C41C",
+  "iat_rva": "0x21c41c",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "UnmapViewOfFile",
+  "iat_va": "0x0061C420",
+  "iat_rva": "0x21c420",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "HeapFree",
+  "iat_va": "0x0061C424",
+  "iat_rva": "0x21c424",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "MapViewOfFile",
+  "iat_va": "0x0061C428",
+  "iat_rva": "0x21c428",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "EnterCriticalSection",
+  "iat_va": "0x0061C42C",
+  "iat_rva": "0x21c42c",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "Sleep",
+  "iat_va": "0x0061C430",
+  "iat_rva": "0x21c430",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "ReleaseSemaphore",
+  "iat_va": "0x0061C434",
+  "iat_rva": "0x21c434",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "WaitForSingleObject",
+  "iat_va": "0x0061C438",
+  "iat_rva": "0x21c438",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "CloseHandle",
+  "iat_va": "0x0061C43C",
+  "iat_rva": "0x21c43c",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "GetModuleHandleA",
+  "iat_va": "0x0061C440",
+  "iat_rva": "0x21c440",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "CreateThread",
+  "iat_va": "0x0061C444",
+  "iat_rva": "0x21c444",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "FlsAlloc",
+  "iat_va": "0x0061C448",
+  "iat_rva": "0x21c448",
+  "ordinal": ""
+ },
+ {
+  "dll": "KERNEL32.dll",
+  "api": "DecodePointer",
+  "iat_va": "0x0061C44C",
+  "iat_rva": "0x21c44c",
+  "ordinal": ""
+ },
+ {
+  "dll": "USER32.dll",
+  "api": "GetKeyboardLayoutNameA",
+  "iat_va": "0x0061C69C",
+  "iat_rva": "0x21c69c",
+  "ordinal": ""
+ },
+ {
+  "dll": "USER32.dll",
+  "api": "SendDlgItemMessageA",
+  "iat_va": "0x0061C6A0",
+  "iat_rva": "0x21c6a0",
+  "ordinal": ""
+ },
+ {
+  "dll": "USER32.dll",
+  "api": "MessageBoxA",
+  "iat_va": "0x0061C6A4",
+  "iat_rva": "0x21c6a4",
+  "ordinal": ""
+ },
+ {
+  "dll": "USER32.dll",
+  "api": "EnableWindow",
+  "iat_va": "0x0061C6A8",
+  "iat_rva": "0x21c6a8",
+  "ordinal": ""
+ },
+ {
+  "dll": "USER32.dll",
+  "api": "IsWindowEnabled",
+  "iat_va": "0x0061C6AC",
+  "iat_rva": "0x21c6ac",
+  "ordinal": ""
+ },
+ {
+  "dll": "USER32.dll",
+  "api": "SendMessageA",
+  "iat_va": "0x0061C6B0",
+  "iat_rva": "0x21c6b0",
+  "ordinal": ""
+ },
+ {
+  "dll": "USER32.dll",
+  "api": "PostThreadMessageA",
+  "iat_va": "0x0061C6B4",
+  "iat_rva": "0x21c6b4",
+  "ordinal": ""
+ },
+ {
+  "dll": "USER32.dll",
+  "api": "ShowWindow",
+  "iat_va": "0x0061C6B8",
+  "iat_rva": "0x21c6b8",
+  "ordinal": ""
+ },
+ {
+  "dll": "USER32.dll",
+  "api": "PostMessageA",
+  "iat_va": "0x0061C6BC",
+  "iat_rva": "0x21c6bc",
+  "ordinal": ""
+ },
+ {
+  "dll": "USER32.dll",
+  "api": "DialogBoxParamA",
+  "iat_va": "0x0061C6C0",
+  "iat_rva": "0x21c6c0",
+  "ordinal": ""
+ },
+ {
+  "dll": "USER32.dll",
+  "api": "EndDialog",
+  "iat_va": "0x0061C6C4",
+  "iat_rva": "0x21c6c4",
+  "ordinal": ""
+ },
+ {
+  "dll": "USER32.dll",
+  "api": "GetDlgItemTextA",
+  "iat_va": "0x0061C6C8",
+  "iat_rva": "0x21c6c8",
+  "ordinal": ""
+ },
+ {
+  "dll": "USER32.dll",
+  "api": "SetDlgItemInt",
+  "iat_va": "0x0061C6CC",
+  "iat_rva": "0x21c6cc",
+  "ordinal": ""
+ },
+ {
+  "dll": "USER32.dll",
+  "api": "GetDlgItemInt",
+  "iat_va": "0x0061C6D0",
+  "iat_rva": "0x21c6d0",
+  "ordinal": ""
+ },
+ {
+  "dll": "USER32.dll",
+  "api": "CheckDlgButton",
+  "iat_va": "0x0061C6D4",
+  "iat_rva": "0x21c6d4",
+  "ordinal": ""
+ },
+ {
+  "dll": "USER32.dll",
+  "api": "IsDlgButtonChecked",
+  "iat_va": "0x0061C6D8",
+  "iat_rva": "0x21c6d8",
+  "ordinal": ""
+ },
+ {
+  "dll": "USER32.dll",
+  "api": "SetWindowTextA",
+  "iat_va": "0x0061C6DC",
+  "iat_rva": "0x21c6dc",
+  "ordinal": ""
+ },
+ {
+  "dll": "USER32.dll",
+  "api": "GetMessageA",
+  "iat_va": "0x0061C6E0",
+  "iat_rva": "0x21c6e0",
+  "ordinal": ""
+ },
+ {
+  "dll": "USER32.dll",
+  "api": "TranslateMessage",
+  "iat_va": "0x0061C6E4",
+  "iat_rva": "0x21c6e4",
+  "ordinal": ""
+ },
+ {
+  "dll": "USER32.dll",
+  "api": "DispatchMessageA",
+  "iat_va": "0x0061C6E8",
+  "iat_rva": "0x21c6e8",
+  "ordinal": ""
+ },
+ {
+  "dll": "USER32.dll",
+  "api": "DefWindowProcA",
+  "iat_va": "0x0061C6EC",
+  "iat_rva": "0x21c6ec",
+  "ordinal": ""
+ },
+ {
+  "dll": "USER32.dll",
+  "api": "PostQuitMessage",
+  "iat_va": "0x0061C6F0",
+  "iat_rva": "0x21c6f0",
+  "ordinal": ""
+ },
+ {
+  "dll": "USER32.dll",
+  "api": "RegisterClassA",
+  "iat_va": "0x0061C6F4",
+  "iat_rva": "0x21c6f4",
+  "ordinal": ""
+ },
+ {
+  "dll": "USER32.dll",
+  "api": "CreateWindowExA",
+  "iat_va": "0x0061C6F8",
+  "iat_rva": "0x21c6f8",
+  "ordinal": ""
+ },
+ {
+  "dll": "USER32.dll",
+  "api": "DestroyWindow",
+  "iat_va": "0x0061C6FC",
+  "iat_rva": "0x21c6fc",
+  "ordinal": ""
+ },
+ {
+  "dll": "USER32.dll",
+  "api": "MessageBeep",
+  "iat_va": "0x0061C700",
+  "iat_rva": "0x21c700",
+  "ordinal": ""
+ },
+ {
+  "dll": "USER32.dll",
+  "api": "CheckRadioButton",
+  "iat_va": "0x0061C704",
+  "iat_rva": "0x21c704",
+  "ordinal": ""
+ },
+ {
+  "dll": "USER32.dll",
+  "api": "SetTimer",
+  "iat_va": "0x0061C708",
+  "iat_rva": "0x21c708",
+  "ordinal": ""
+ },
+ {
+  "dll": "USER32.dll",
+  "api": "KillTimer",
+  "iat_va": "0x0061C70C",
+  "iat_rva": "0x21c70c",
+  "ordinal": ""
+ },
+ {
+  "dll": "USER32.dll",
+  "api": "InvalidateRect",
+  "iat_va": "0x0061C710",
+  "iat_rva": "0x21c710",
+  "ordinal": ""
+ },
+ {
+  "dll": "USER32.dll",
+  "api": "SetCursor",
+  "iat_va": "0x0061C714",
+  "iat_rva": "0x21c714",
+  "ordinal": ""
+ },
+ {
+  "dll": "USER32.dll",
+  "api": "LoadCursorA",
+  "iat_va": "0x0061C718",
+  "iat_rva": "0x21c718",
+  "ordinal": ""
+ },
+ {
+  "dll": "USER32.dll",
+  "api": "GetFocus",
+  "iat_va": "0x0061C71C",
+  "iat_rva": "0x21c71c",
+  "ordinal": ""
+ },
+ {
+  "dll": "USER32.dll",
+  "api": "RegisterWindowMessageA",
+  "iat_va": "0x0061C720",
+  "iat_rva": "0x21c720",
+  "ordinal": ""
+ },
+ {
+  "dll": "USER32.dll",
+  "api": "EndPaint",
+  "iat_va": "0x0061C724",
+  "iat_rva": "0x21c724",
+  "ordinal": ""
+ },
+ {
+  "dll": "USER32.dll",
+  "api": "FillRect",
+  "iat_va": "0x0061C728",
+  "iat_rva": "0x21c728",
+  "ordinal": ""
+ },
+ {
+  "dll": "USER32.dll",
+  "api": "ClientToScreen",
+  "iat_va": "0x0061C72C",
+  "iat_rva": "0x21c72c",
+  "ordinal": ""
+ },
+ {
+  "dll": "USER32.dll",
+  "api": "ShowCursor",
+  "iat_va": "0x0061C730",
+  "iat_rva": "0x21c730",
+  "ordinal": ""
+ },
+ {
+  "dll": "USER32.dll",
+  "api": "SetWindowPos",
+  "iat_va": "0x0061C734",
+  "iat_rva": "0x21c734",
+  "ordinal": ""
+ },
+ {
+  "dll": "USER32.dll",
+  "api": "SetFocus",
+  "iat_va": "0x0061C738",
+  "iat_rva": "0x21c738",
+  "ordinal": ""
+ },
+ {
+  "dll": "USER32.dll",
+  "api": "GetSystemMetrics",
+  "iat_va": "0x0061C73C",
+  "iat_rva": "0x21c73c",
+  "ordinal": ""
+ },
+ {
+  "dll": "USER32.dll",
+  "api": "UpdateWindow",
+  "iat_va": "0x0061C740",
+  "iat_rva": "0x21c740",
+  "ordinal": ""
+ },
+ {
+  "dll": "USER32.dll",
+  "api": "SetForegroundWindow",
+  "iat_va": "0x0061C744",
+  "iat_rva": "0x21c744",
+  "ordinal": ""
+ },
+ {
+  "dll": "USER32.dll",
+  "api": "BeginPaint",
+  "iat_va": "0x0061C748",
+  "iat_rva": "0x21c748",
+  "ordinal": ""
+ },
+ {
+  "dll": "USER32.dll",
+  "api": "DrawTextA",
+  "iat_va": "0x0061C74C",
+  "iat_rva": "0x21c74c",
+  "ordinal": ""
+ },
+ {
+  "dll": "USER32.dll",
+  "api": "DrawTextExA",
+  "iat_va": "0x0061C750",
+  "iat_rva": "0x21c750",
+  "ordinal": ""
+ },
+ {
+  "dll": "USER32.dll",
+  "api": "ClipCursor",
+  "iat_va": "0x0061C754",
+  "iat_rva": "0x21c754",
+  "ordinal": ""
+ },
+ {
+  "dll": "USER32.dll",
+  "api": "SetDlgItemTextA",
+  "iat_va": "0x0061C758",
+  "iat_rva": "0x21c758",
+  "ordinal": ""
+ },
+ {
+  "dll": "USER32.dll",
+  "api": "wsprintfA",
+  "iat_va": "0x0061C75C",
+  "iat_rva": "0x21c75c",
+  "ordinal": ""
+ },
+ {
+  "dll": "USER32.dll",
+  "api": "GetKeyboardState",
+  "iat_va": "0x0061C760",
+  "iat_rva": "0x21c760",
+  "ordinal": ""
+ },
+ {
+  "dll": "USER32.dll",
+  "api": "GetDlgItem",
+  "iat_va": "0x0061C764",
+  "iat_rva": "0x21c764",
+  "ordinal": ""
+ },
+ {
+  "dll": "USER32.dll",
+  "api": "PeekMessageA",
+  "iat_va": "0x0061C768",
+  "iat_rva": "0x21c768",
+  "ordinal": ""
+ },
+ {
+  "dll": "USER32.dll",
+  "api": "GetClientRect",
+  "iat_va": "0x0061C76C",
+  "iat_rva": "0x21c76c",
+  "ordinal": ""
+ },
+ {
+  "dll": "USER32.dll",
+  "api": "MoveWindow",
+  "iat_va": "0x0061C770",
+  "iat_rva": "0x21c770",
+  "ordinal": ""
+ },
+ {
+  "dll": "USER32.dll",
+  "api": "GetAsyncKeyState",
+  "iat_va": "0x0061C774",
+  "iat_rva": "0x21c774",
+  "ordinal": ""
+ },
+ {
+  "dll": "USER32.dll",
+  "api": "SystemParametersInfoA",
+  "iat_va": "0x0061C778",
+  "iat_rva": "0x21c778",
+  "ordinal": ""
+ },
+ {
+  "dll": "USER32.dll",
+  "api": "LoadIconA",
+  "iat_va": "0x0061C77C",
+  "iat_rva": "0x21c77c",
+  "ordinal": ""
+ },
+ {
+  "dll": "USER32.dll",
+  "api": "SetWindowLongA",
+  "iat_va": "0x0061C780",
+  "iat_rva": "0x21c780",
+  "ordinal": ""
+ },
+ {
+  "dll": "USER32.dll",
+  "api": "GetParent",
+  "iat_va": "0x0061C784",
+  "iat_rva": "0x21c784",
+  "ordinal": ""
+ },
+ {
+  "dll": "USER32.dll",
+  "api": "LoadStringA",
+  "iat_va": "0x0061C788",
+  "iat_rva": "0x21c788",
+  "ordinal": ""
+ },
+ {
+  "dll": "USER32.dll",
+  "api": "GetMonitorInfoA",
+  "iat_va": "0x0061C78C",
+  "iat_rva": "0x21c78c",
+  "ordinal": ""
+ },
+ {
+  "dll": "USER32.dll",
+  "api": "MonitorFromWindow",
+  "iat_va": "0x0061C790",
+  "iat_rva": "0x21c790",
+  "ordinal": ""
+ },
+ {
+  "dll": "USER32.dll",
+  "api": "CallNextHookEx",
+  "iat_va": "0x0061C794",
+  "iat_rva": "0x21c794",
+  "ordinal": ""
+ },
+ {
+  "dll": "USER32.dll",
+  "api": "UnhookWindowsHookEx",
+  "iat_va": "0x0061C798",
+  "iat_rva": "0x21c798",
+  "ordinal": ""
+ },
+ {
+  "dll": "USER32.dll",
+  "api": "SetWindowsHookExA",
+  "iat_va": "0x0061C79C",
+  "iat_rva": "0x21c79c",
+  "ordinal": ""
+ },
+ {
+  "dll": "USER32.dll",
+  "api": "SetWindowWord",
+  "iat_va": "0x0061C7A0",
+  "iat_rva": "0x21c7a0",
+  "ordinal": ""
+ },
+ {
+  "dll": "USER32.dll",
+  "api": "GetWindowWord",
+  "iat_va": "0x0061C7A4",
+  "iat_rva": "0x21c7a4",
+  "ordinal": ""
+ },
+ {
+  "dll": "USER32.dll",
+  "api": "OffsetRect",
+  "iat_va": "0x0061C7A8",
+  "iat_rva": "0x21c7a8",
+  "ordinal": ""
+ },
+ {
+  "dll": "USER32.dll",
+  "api": "SetRect",
+  "iat_va": "0x0061C7AC",
+  "iat_rva": "0x21c7ac",
+  "ordinal": ""
+ },
+ {
+  "dll": "USER32.dll",
+  "api": "ScreenToClient",
+  "iat_va": "0x0061C7B0",
+  "iat_rva": "0x21c7b0",
+  "ordinal": ""
+ },
+ {
+  "dll": "USER32.dll",
+  "api": "GetCursorPos",
+  "iat_va": "0x0061C7B4",
+  "iat_rva": "0x21c7b4",
+  "ordinal": ""
+ },
+ {
+  "dll": "USER32.dll",
+  "api": "AdjustWindowRect",
+  "iat_va": "0x0061C7B8",
+  "iat_rva": "0x21c7b8",
+  "ordinal": ""
+ },
+ {
+  "dll": "USER32.dll",
+  "api": "GetWindowRect",
+  "iat_va": "0x0061C7BC",
+  "iat_rva": "0x21c7bc",
+  "ordinal": ""
+ },
+ {
+  "dll": "USER32.dll",
+  "api": "GetPropA",
+  "iat_va": "0x0061C7C0",
+  "iat_rva": "0x21c7c0",
+  "ordinal": ""
+ },
+ {
+  "dll": "USER32.dll",
+  "api": "SetPropA",
+  "iat_va": "0x0061C7C4",
+  "iat_rva": "0x21c7c4",
+  "ordinal": ""
+ },
+ {
+  "dll": "USER32.dll",
+  "api": "ValidateRect",
+  "iat_va": "0x0061C7C8",
+  "iat_rva": "0x21c7c8",
+  "ordinal": ""
+ },
+ {
+  "dll": "USER32.dll",
+  "api": "GetUpdateRgn",
+  "iat_va": "0x0061C7CC",
+  "iat_rva": "0x21c7cc",
+  "ordinal": ""
+ },
+ {
+  "dll": "USER32.dll",
+  "api": "ReleaseDC",
+  "iat_va": "0x0061C7D0",
+  "iat_rva": "0x21c7d0",
+  "ordinal": ""
+ },
+ {
+  "dll": "USER32.dll",
+  "api": "GetDC",
+  "iat_va": "0x0061C7D4",
+  "iat_rva": "0x21c7d4",
+  "ordinal": ""
+ },
+ {
+  "dll": "GDI32.dll",
+  "api": "RemoveFontResourceA",
+  "iat_va": "0x0061C148",
+  "iat_rva": "0x21c148",
+  "ordinal": ""
+ },
+ {
+  "dll": "GDI32.dll",
+  "api": "CreateFontA",
+  "iat_va": "0x0061C14C",
+  "iat_rva": "0x21c14c",
+  "ordinal": ""
+ },
+ {
+  "dll": "GDI32.dll",
+  "api": "CreateRectRgn",
+  "iat_va": "0x0061C150",
+  "iat_rva": "0x21c150",
+  "ordinal": ""
+ },
+ {
+  "dll": "GDI32.dll",
+  "api": "CreateRectRgnIndirect",
+  "iat_va": "0x0061C154",
+  "iat_rva": "0x21c154",
+  "ordinal": ""
+ },
+ {
+  "dll": "GDI32.dll",
+  "api": "SetStretchBltMode",
+  "iat_va": "0x0061C158",
+  "iat_rva": "0x21c158",
+  "ordinal": ""
+ },
+ {
+  "dll": "GDI32.dll",
+  "api": "StretchDIBits",
+  "iat_va": "0x0061C15C",
+  "iat_rva": "0x21c15c",
+  "ordinal": ""
+ },
+ {
+  "dll": "GDI32.dll",
+  "api": "CreateDIBSection",
+  "iat_va": "0x0061C160",
+  "iat_rva": "0x21c160",
+  "ordinal": ""
+ },
+ {
+  "dll": "GDI32.dll",
+  "api": "DeleteDC",
+  "iat_va": "0x0061C164",
+  "iat_rva": "0x21c164",
+  "ordinal": ""
+ },
+ {
+  "dll": "GDI32.dll",
+  "api": "CreateCompatibleDC",
+  "iat_va": "0x0061C168",
+  "iat_rva": "0x21c168",
+  "ordinal": ""
+ },
+ {
+  "dll": "GDI32.dll",
+  "api": "BitBlt",
+  "iat_va": "0x0061C16C",
+  "iat_rva": "0x21c16c",
+  "ordinal": ""
+ },
+ {
+  "dll": "GDI32.dll",
+  "api": "MoveToEx",
+  "iat_va": "0x0061C170",
+  "iat_rva": "0x21c170",
+  "ordinal": ""
+ },
+ {
+  "dll": "GDI32.dll",
+  "api": "SetBkColor",
+  "iat_va": "0x0061C174",
+  "iat_rva": "0x21c174",
+  "ordinal": ""
+ },
+ {
+  "dll": "GDI32.dll",
+  "api": "LineTo",
+  "iat_va": "0x0061C178",
+  "iat_rva": "0x21c178",
+  "ordinal": ""
+ },
+ {
+  "dll": "GDI32.dll",
+  "api": "CreatePen",
+  "iat_va": "0x0061C17C",
+  "iat_rva": "0x21c17c",
+  "ordinal": ""
+ },
+ {
+  "dll": "GDI32.dll",
+  "api": "GetStockObject",
+  "iat_va": "0x0061C180",
+  "iat_rva": "0x21c180",
+  "ordinal": ""
+ },
+ {
+  "dll": "GDI32.dll",
+  "api": "AddFontResourceA",
+  "iat_va": "0x0061C184",
+  "iat_rva": "0x21c184",
+  "ordinal": ""
+ },
+ {
+  "dll": "GDI32.dll",
+  "api": "TextOutA",
+  "iat_va": "0x0061C188",
+  "iat_rva": "0x21c188",
+  "ordinal": ""
+ },
+ {
+  "dll": "GDI32.dll",
+  "api": "GetTextMetricsA",
+  "iat_va": "0x0061C18C",
+  "iat_rva": "0x21c18c",
+  "ordinal": ""
+ },
+ {
+  "dll": "GDI32.dll",
+  "api": "SetTextColor",
+  "iat_va": "0x0061C190",
+  "iat_rva": "0x21c190",
+  "ordinal": ""
+ },
+ {
+  "dll": "GDI32.dll",
+  "api": "SetBkMode",
+  "iat_va": "0x0061C194",
+  "iat_rva": "0x21c194",
+  "ordinal": ""
+ },
+ {
+  "dll": "GDI32.dll",
+  "api": "SelectObject",
+  "iat_va": "0x0061C198",
+  "iat_rva": "0x21c198",
+  "ordinal": ""
+ },
+ {
+  "dll": "GDI32.dll",
+  "api": "GetTextExtentPoint32A",
+  "iat_va": "0x0061C19C",
+  "iat_rva": "0x21c19c",
+  "ordinal": ""
+ },
+ {
+  "dll": "GDI32.dll",
+  "api": "GetRegionData",
+  "iat_va": "0x0061C1A0",
+  "iat_rva": "0x21c1a0",
+  "ordinal": ""
+ },
+ {
+  "dll": "GDI32.dll",
+  "api": "DeleteObject",
+  "iat_va": "0x0061C1A4",
+  "iat_rva": "0x21c1a4",
+  "ordinal": ""
+ },
+ {
+  "dll": "COMDLG32.dll",
+  "api": "GetOpenFileNameA",
+  "iat_va": "0x0061C0B4",
+  "iat_rva": "0x21c0b4",
+  "ordinal": ""
+ },
+ {
+  "dll": "COMDLG32.dll",
+  "api": "GetSaveFileNameA",
+  "iat_va": "0x0061C0B8",
+  "iat_rva": "0x21c0b8",
+  "ordinal": ""
+ },
+ {
+  "dll": "ADVAPI32.dll",
+  "api": "RegOpenKeyExA",
+  "iat_va": "0x0061C000",
+  "iat_rva": "0x21c000",
+  "ordinal": ""
+ },
+ {
+  "dll": "ADVAPI32.dll",
+  "api": "RegCloseKey",
+  "iat_va": "0x0061C004",
+  "iat_rva": "0x21c004",
+  "ordinal": ""
+ },
+ {
+  "dll": "ADVAPI32.dll",
+  "api": "RegEnumKeyExA",
+  "iat_va": "0x0061C008",
+  "iat_rva": "0x21c008",
+  "ordinal": ""
+ },
+ {
+  "dll": "ADVAPI32.dll",
+  "api": "RegFlushKey",
+  "iat_va": "0x0061C00C",
+  "iat_rva": "0x21c00c",
+  "ordinal": ""
+ },
+ {
+  "dll": "ADVAPI32.dll",
+  "api": "RegCreateKeyExA",
+  "iat_va": "0x0061C010",
+  "iat_rva": "0x21c010",
+  "ordinal": ""
+ },
+ {
+  "dll": "ADVAPI32.dll",
+  "api": "RegQueryValueExA",
+  "iat_va": "0x0061C014",
+  "iat_rva": "0x21c014",
+  "ordinal": ""
+ },
+ {
+  "dll": "ADVAPI32.dll",
+  "api": "RegSetValueExA",
+  "iat_va": "0x0061C018",
+  "iat_rva": "0x21c018",
+  "ordinal": ""
+ },
+ {
+  "dll": "ADVAPI32.dll",
+  "api": "RegEnumValueA",
+  "iat_va": "0x0061C01C",
+  "iat_rva": "0x21c01c",
+  "ordinal": ""
+ },
+ {
+  "dll": "ADVAPI32.dll",
+  "api": "RegDeleteKeyA",
+  "iat_va": "0x0061C020",
+  "iat_rva": "0x21c020",
+  "ordinal": ""
+ },
+ {
+  "dll": "ole32.dll",
+  "api": "PropVariantClear",
+  "iat_va": "0x0061C9A0",
+  "iat_rva": "0x21c9a0",
+  "ordinal": ""
+ },
+ {
+  "dll": "ole32.dll",
+  "api": "CoInitializeEx",
+  "iat_va": "0x0061C9A4",
+  "iat_rva": "0x21c9a4",
+  "ordinal": ""
+ },
+ {
+  "dll": "ole32.dll",
+  "api": "CoUninitialize",
+  "iat_va": "0x0061C9A8",
+  "iat_rva": "0x21c9a8",
+  "ordinal": ""
+ },
+ {
+  "dll": "DDRAW.dll",
+  "api": "DirectDrawCreate",
+  "iat_va": "0x0061C0E8",
+  "iat_rva": "0x21c0e8",
+  "ordinal": ""
+ },
+ {
+  "dll": "DSOUND.dll",
+  "api": "DirectSoundCreate",
+  "iat_va": "0x0061C118",
+  "iat_rva": "0x21c118",
+  "ordinal": ""
+ },
+ {
+  "dll": "WINMM.dll",
+  "api": "mmioClose",
+  "iat_va": "0x0061C840",
+  "iat_rva": "0x21c840",
+  "ordinal": ""
+ },
+ {
+  "dll": "WINMM.dll",
+  "api": "mmioRead",
+  "iat_va": "0x0061C844",
+  "iat_rva": "0x21c844",
+  "ordinal": ""
+ },
+ {
+  "dll": "WINMM.dll",
+  "api": "mmioSeek",
+  "iat_va": "0x0061C848",
+  "iat_rva": "0x21c848",
+  "ordinal": ""
+ },
+ {
+  "dll": "WINMM.dll",
+  "api": "mmioGetInfo",
+  "iat_va": "0x0061C84C",
+  "iat_rva": "0x21c84c",
+  "ordinal": ""
+ },
+ {
+  "dll": "WINMM.dll",
+  "api": "mmioSetInfo",
+  "iat_va": "0x0061C850",
+  "iat_rva": "0x21c850",
+  "ordinal": ""
+ },
+ {
+  "dll": "WINMM.dll",
+  "api": "mmioAdvance",
+  "iat_va": "0x0061C854",
+  "iat_rva": "0x21c854",
+  "ordinal": ""
+ },
+ {
+  "dll": "WINMM.dll",
+  "api": "mmioDescend",
+  "iat_va": "0x0061C858",
+  "iat_rva": "0x21c858",
+  "ordinal": ""
+ },
+ {
+  "dll": "WINMM.dll",
+  "api": "mciSendCommandA",
+  "iat_va": "0x0061C85C",
+  "iat_rva": "0x21c85c",
+  "ordinal": ""
+ },
+ {
+  "dll": "WINMM.dll",
+  "api": "timeSetEvent",
+  "iat_va": "0x0061C860",
+  "iat_rva": "0x21c860",
+  "ordinal": ""
+ },
+ {
+  "dll": "WINMM.dll",
+  "api": "timeKillEvent",
+  "iat_va": "0x0061C864",
+  "iat_rva": "0x21c864",
+  "ordinal": ""
+ },
+ {
+  "dll": "WINMM.dll",
+  "api": "mmioOpenA",
+  "iat_va": "0x0061C868",
+  "iat_rva": "0x21c868",
+  "ordinal": ""
+ },
+ {
+  "dll": "WINMM.dll",
+  "api": "mmioAscend",
+  "iat_va": "0x0061C86C",
+  "iat_rva": "0x21c86c",
+  "ordinal": ""
+ },
+ {
+  "dll": "WINMM.dll",
+  "api": "joyGetDevCapsA",
+  "iat_va": "0x0061C870",
+  "iat_rva": "0x21c870",
+  "ordinal": ""
+ },
+ {
+  "dll": "WINMM.dll",
+  "api": "joyGetPosEx",
+  "iat_va": "0x0061C874",
+  "iat_rva": "0x21c874",
+  "ordinal": ""
+ },
+ {
+  "dll": "WINMM.dll",
+  "api": "midiOutReset",
+  "iat_va": "0x0061C878",
+  "iat_rva": "0x21c878",
+  "ordinal": ""
+ },
+ {
+  "dll": "WINMM.dll",
+  "api": "midiOutUnprepareHeader",
+  "iat_va": "0x0061C87C",
+  "iat_rva": "0x21c87c",
+  "ordinal": ""
+ },
+ {
+  "dll": "WINMM.dll",
+  "api": "midiOutPrepareHeader",
+  "iat_va": "0x0061C880",
+  "iat_rva": "0x21c880",
+  "ordinal": ""
+ },
+ {
+  "dll": "WINMM.dll",
+  "api": "midiOutSetVolume",
+  "iat_va": "0x0061C884",
+  "iat_rva": "0x21c884",
+  "ordinal": ""
+ },
+ {
+  "dll": "WINMM.dll",
+  "api": "midiStreamRestart",
+  "iat_va": "0x0061C888",
+  "iat_rva": "0x21c888",
+  "ordinal": ""
+ },
+ {
+  "dll": "WINMM.dll",
+  "api": "midiStreamPause",
+  "iat_va": "0x0061C88C",
+  "iat_rva": "0x21c88c",
+  "ordinal": ""
+ },
+ {
+  "dll": "WINMM.dll",
+  "api": "midiStreamOut",
+  "iat_va": "0x0061C890",
+  "iat_rva": "0x21c890",
+  "ordinal": ""
+ },
+ {
+  "dll": "WINMM.dll",
+  "api": "midiStreamProperty",
+  "iat_va": "0x0061C894",
+  "iat_rva": "0x21c894",
+  "ordinal": ""
+ },
+ {
+  "dll": "WINMM.dll",
+  "api": "midiStreamClose",
+  "iat_va": "0x0061C898",
+  "iat_rva": "0x21c898",
+  "ordinal": ""
+ },
+ {
+  "dll": "WINMM.dll",
+  "api": "midiStreamOpen",
+  "iat_va": "0x0061C89C",
+  "iat_rva": "0x21c89c",
+  "ordinal": ""
+ },
+ {
+  "dll": "WINMM.dll",
+  "api": "joySetCapture",
+  "iat_va": "0x0061C8A0",
+  "iat_rva": "0x21c8a0",
+  "ordinal": ""
+ },
+ {
+  "dll": "WINMM.dll",
+  "api": "joyReleaseCapture",
+  "iat_va": "0x0061C8A4",
+  "iat_rva": "0x21c8a4",
+  "ordinal": ""
+ },
+ {
+  "dll": "MSACM32.dll",
+  "api": "acmMetrics",
+  "iat_va": "0x0061C568",
+  "iat_rva": "0x21c568",
+  "ordinal": ""
+ },
+ {
+  "dll": "TAPI32.dll",
+  "api": "lineGetIconA",
+  "iat_va": "0x0061C604",
+  "iat_rva": "0x21c604",
+  "ordinal": ""
+ },
+ {
+  "dll": "TAPI32.dll",
+  "api": "lineTranslateDialogA",
+  "iat_va": "0x0061C608",
+  "iat_rva": "0x21c608",
+  "ordinal": ""
+ },
+ {
+  "dll": "TAPI32.dll",
+  "api": "lineTranslateAddressA",
+  "iat_va": "0x0061C60C",
+  "iat_rva": "0x21c60c",
+  "ordinal": ""
+ },
+ {
+  "dll": "TAPI32.dll",
+  "api": "lineAnswer",
+  "iat_va": "0x0061C610",
+  "iat_rva": "0x21c610",
+  "ordinal": ""
+ },
+ {
+  "dll": "TAPI32.dll",
+  "api": "lineClose",
+  "iat_va": "0x0061C614",
+  "iat_rva": "0x21c614",
+  "ordinal": ""
+ },
+ {
+  "dll": "TAPI32.dll",
+  "api": "lineDeallocateCall",
+  "iat_va": "0x0061C618",
+  "iat_rva": "0x21c618",
+  "ordinal": ""
+ },
+ {
+  "dll": "TAPI32.dll",
+  "api": "lineDialA",
+  "iat_va": "0x0061C61C",
+  "iat_rva": "0x21c61c",
+  "ordinal": ""
+ },
+ {
+  "dll": "TAPI32.dll",
+  "api": "lineDrop",
+  "iat_va": "0x0061C620",
+  "iat_rva": "0x21c620",
+  "ordinal": ""
+ },
+ {
+  "dll": "TAPI32.dll",
+  "api": "lineGetAddressCapsA",
+  "iat_va": "0x0061C624",
+  "iat_rva": "0x21c624",
+  "ordinal": ""
+ },
+ {
+  "dll": "TAPI32.dll",
+  "api": "lineGetAddressStatusA",
+  "iat_va": "0x0061C628",
+  "iat_rva": "0x21c628",
+  "ordinal": ""
+ },
+ {
+  "dll": "TAPI32.dll",
+  "api": "lineGetCallStatus",
+  "iat_va": "0x0061C62C",
+  "iat_rva": "0x21c62c",
+  "ordinal": ""
+ },
+ {
+  "dll": "TAPI32.dll",
+  "api": "lineGetCountryA",
+  "iat_va": "0x0061C630",
+  "iat_rva": "0x21c630",
+  "ordinal": ""
+ },
+ {
+  "dll": "TAPI32.dll",
+  "api": "lineGetDevCapsA",
+  "iat_va": "0x0061C634",
+  "iat_rva": "0x21c634",
+  "ordinal": ""
+ },
+ {
+  "dll": "TAPI32.dll",
+  "api": "lineSetStatusMessages",
+  "iat_va": "0x0061C638",
+  "iat_rva": "0x21c638",
+  "ordinal": ""
+ },
+ {
+  "dll": "TAPI32.dll",
+  "api": "lineGetIDA",
+  "iat_va": "0x0061C63C",
+  "iat_rva": "0x21c63c",
+  "ordinal": ""
+ },
+ {
+  "dll": "TAPI32.dll",
+  "api": "lineGetTranslateCapsA",
+  "iat_va": "0x0061C640",
+  "iat_rva": "0x21c640",
+  "ordinal": ""
+ },
+ {
+  "dll": "TAPI32.dll",
+  "api": "lineInitialize",
+  "iat_va": "0x0061C644",
+  "iat_rva": "0x21c644",
+  "ordinal": ""
+ },
+ {
+  "dll": "TAPI32.dll",
+  "api": "lineMakeCallA",
+  "iat_va": "0x0061C648",
+  "iat_rva": "0x21c648",
+  "ordinal": ""
+ },
+ {
+  "dll": "TAPI32.dll",
+  "api": "lineNegotiateAPIVersion",
+  "iat_va": "0x0061C64C",
+  "iat_rva": "0x21c64c",
+  "ordinal": ""
+ },
+ {
+  "dll": "TAPI32.dll",
+  "api": "lineOpenA",
+  "iat_va": "0x0061C650",
+  "iat_rva": "0x21c650",
+  "ordinal": ""
+ },
+ {
+  "dll": "TAPI32.dll",
+  "api": "lineSetCurrentLocation",
+  "iat_va": "0x0061C654",
+  "iat_rva": "0x21c654",
+  "ordinal": ""
+ },
+ {
+  "dll": "TAPI32.dll",
+  "api": "lineSetDevConfigA",
+  "iat_va": "0x0061C658",
+  "iat_rva": "0x21c658",
+  "ordinal": ""
+ },
+ {
+  "dll": "TAPI32.dll",
+  "api": "lineShutdown",
+  "iat_va": "0x0061C65C",
+  "iat_rva": "0x21c65c",
+  "ordinal": ""
+ },
+ {
+  "dll": "COMCTL32.dll",
+  "api": "#17",
+  "iat_va": "0x0061C084",
+  "iat_rva": "0x21c084",
+  "ordinal": ""
+ },
+ {
+  "dll": "WSOCK32.dll",
+  "api": "#3",
+  "iat_va": "0x0061C8E8",
+  "iat_rva": "0x21c8e8",
+  "ordinal": ""
+ },
+ {
+  "dll": "WSOCK32.dll",
+  "api": "#20",
+  "iat_va": "0x0061C8EC",
+  "iat_rva": "0x21c8ec",
+  "ordinal": ""
+ },
+ {
+  "dll": "WSOCK32.dll",
+  "api": "#4",
+  "iat_va": "0x0061C8F0",
+  "iat_rva": "0x21c8f0",
+  "ordinal": ""
+ },
+ {
+  "dll": "WSOCK32.dll",
+  "api": "#12",
+  "iat_va": "0x0061C8F4",
+  "iat_rva": "0x21c8f4",
+  "ordinal": ""
+ },
+ {
+  "dll": "WSOCK32.dll",
+  "api": "#6",
+  "iat_va": "0x0061C8F8",
+  "iat_rva": "0x21c8f8",
+  "ordinal": ""
+ },
+ {
+  "dll": "WSOCK32.dll",
+  "api": "#8",
+  "iat_va": "0x0061C8FC",
+  "iat_rva": "0x21c8fc",
+  "ordinal": ""
+ },
+ {
+  "dll": "WSOCK32.dll",
+  "api": "#111",
+  "iat_va": "0x0061C900",
+  "iat_rva": "0x21c900",
+  "ordinal": ""
+ },
+ {
+  "dll": "WSOCK32.dll",
+  "api": "#116",
+  "iat_va": "0x0061C904",
+  "iat_rva": "0x21c904",
+  "ordinal": ""
+ },
+ {
+  "dll": "WSOCK32.dll",
+  "api": "#115",
+  "iat_va": "0x0061C908",
+  "iat_rva": "0x21c908",
+  "ordinal": ""
+ },
+ {
+  "dll": "WSOCK32.dll",
+  "api": "#57",
+  "iat_va": "0x0061C90C",
+  "iat_rva": "0x21c90c",
+  "ordinal": ""
+ },
+ {
+  "dll": "WSOCK32.dll",
+  "api": "#52",
+  "iat_va": "0x0061C910",
+  "iat_rva": "0x21c910",
+  "ordinal": ""
+ },
+ {
+  "dll": "WSOCK32.dll",
+  "api": "#23",
+  "iat_va": "0x0061C914",
+  "iat_rva": "0x21c914",
+  "ordinal": ""
+ },
+ {
+  "dll": "WSOCK32.dll",
+  "api": "#21",
+  "iat_va": "0x0061C918",
+  "iat_rva": "0x21c918",
+  "ordinal": ""
+ },
+ {
+  "dll": "WSOCK32.dll",
+  "api": "#9",
+  "iat_va": "0x0061C91C",
+  "iat_rva": "0x21c91c",
+  "ordinal": ""
+ },
+ {
+  "dll": "WSOCK32.dll",
+  "api": "#19",
+  "iat_va": "0x0061C920",
+  "iat_rva": "0x21c920",
+  "ordinal": ""
+ },
+ {
+  "dll": "WSOCK32.dll",
+  "api": "#17",
+  "iat_va": "0x0061C924",
+  "iat_rva": "0x21c924",
+  "ordinal": ""
+ },
+ {
+  "dll": "WSOCK32.dll",
+  "api": "#16",
+  "iat_va": "0x0061C928",
+  "iat_rva": "0x21c928",
+  "ordinal": ""
+ },
+ {
+  "dll": "WSOCK32.dll",
+  "api": "#15",
+  "iat_va": "0x0061C92C",
+  "iat_rva": "0x21c92c",
+  "ordinal": ""
+ },
+ {
+  "dll": "WSOCK32.dll",
+  "api": "#2",
+  "iat_va": "0x0061C930",
+  "iat_rva": "0x21c930",
+  "ordinal": ""
+ },
+ {
+  "dll": "AWEMAN32.dll",
+  "api": "#2",
+  "iat_va": "0x0061C054",
+  "iat_rva": "0x21c054",
+  "ordinal": ""
+ },
+ {
+  "dll": "MF.dll",
+  "api": "MFGetService",
+  "iat_va": "0x0061C4E8",
+  "iat_rva": "0x21c4e8",
+  "ordinal": ""
+ },
+ {
+  "dll": "MF.dll",
+  "api": "MFCreateTopologyNode",
+  "iat_va": "0x0061C4EC",
+  "iat_rva": "0x21c4ec",
+  "ordinal": ""
+ },
+ {
+  "dll": "MF.dll",
+  "api": "MFCreateTopology",
+  "iat_va": "0x0061C4F0",
+  "iat_rva": "0x21c4f0",
+  "ordinal": ""
+ },
+ {
+  "dll": "MF.dll",
+  "api": "MFCreateMediaSession",
+  "iat_va": "0x0061C4F4",
+  "iat_rva": "0x21c4f4",
+  "ordinal": ""
+ },
+ {
+  "dll": "MF.dll",
+  "api": "MFCreateAudioRendererActivate",
+  "iat_va": "0x0061C4F8",
+  "iat_rva": "0x21c4f8",
+  "ordinal": ""
+ },
+ {
+  "dll": "MF.dll",
+  "api": "MFCreateVideoRendererActivate",
+  "iat_va": "0x0061C4FC",
+  "iat_rva": "0x21c4fc",
+  "ordinal": ""
+ },
+ {
+  "dll": "MFPlat.DLL",
+  "api": "MFStartup",
+  "iat_va": "0x0061C530",
+  "iat_rva": "0x21c530",
+  "ordinal": ""
+ },
+ {
+  "dll": "MFPlat.DLL",
+  "api": "MFShutdown",
+  "iat_va": "0x0061C534",
+  "iat_rva": "0x21c534",
+  "ordinal": ""
+ },
+ {
+  "dll": "MFPlat.DLL",
+  "api": "MFCreateSourceResolver",
+  "iat_va": "0x0061C538",
+  "iat_rva": "0x21c538",
+  "ordinal": ""
+ },
+ {
+  "dll": "XINPUT9_1_0.dll",
+  "api": "XInputSetState",
+  "iat_va": "0x0061C96C",
+  "iat_rva": "0x21c96c",
+  "ordinal": ""
+ },
+ {
+  "dll": "XINPUT9_1_0.dll",
+  "api": "XInputGetState",
+  "iat_va": "0x0061C970",
+  "iat_rva": "0x21c970",
+  "ordinal": ""
+ },
+ {
+  "dll": "HID.DLL",
+  "api": "HidD_GetHidGuid",
+  "iat_va": "0x0061C1E4",
+  "iat_rva": "0x21c1e4",
+  "ordinal": ""
+ },
+ {
+  "dll": "HID.DLL",
+  "api": "HidP_GetCaps",
+  "iat_va": "0x0061C1E8",
+  "iat_rva": "0x21c1e8",
+  "ordinal": ""
+ },
+ {
+  "dll": "HID.DLL",
+  "api": "HidD_GetPreparsedData",
+  "iat_va": "0x0061C1EC",
+  "iat_rva": "0x21c1ec",
+  "ordinal": ""
+ },
+ {
+  "dll": "HID.DLL",
+  "api": "HidD_FreePreparsedData",
+  "iat_va": "0x0061C1F0",
+  "iat_rva": "0x21c1f0",
+  "ordinal": ""
+ },
+ {
+  "dll": "HID.DLL",
+  "api": "HidD_GetAttributes",
+  "iat_va": "0x0061C1F4",
+  "iat_rva": "0x21c1f4",
+  "ordinal": ""
+ },
+ {
+  "dll": "SETUPAPI.dll",
+  "api": "SetupDiGetDeviceInterfaceDetailA",
+  "iat_va": "0x0061C5C8",
+  "iat_rva": "0x21c5c8",
+  "ordinal": ""
+ },
+ {
+  "dll": "SETUPAPI.dll",
+  "api": "SetupDiEnumDeviceInterfaces",
+  "iat_va": "0x0061C5CC",
+  "iat_rva": "0x21c5cc",
+  "ordinal": ""
+ },
+ {
+  "dll": "SETUPAPI.dll",
+  "api": "SetupDiDestroyDeviceInfoList",
+  "iat_va": "0x0061C5D0",
+  "iat_rva": "0x21c5d0",
+  "ordinal": ""
+ },
+ {
+  "dll": "SETUPAPI.dll",
+  "api": "SetupDiGetClassDevsA",
+  "iat_va": "0x0061C5D4",
+  "iat_rva": "0x21c5d4",
+  "ordinal": ""
+ },
+ {
+  "dll": "MSIMG32.dll",
+  "api": "AlphaBlend",
+  "iat_va": "0x0061C598",
+  "iat_rva": "0x21c598",
+  "ordinal": ""
+ }
+]

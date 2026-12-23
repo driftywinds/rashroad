@@ -1,0 +1,12 @@
+
+void ___std_exception_destroy(undefined4 *param_1)
+
+{
+  if (*(char *)(param_1 + 1) != '\0') {
+    thunk_FUN_004dd020(*param_1);
+  }
+  *param_1 = 0;
+  *(undefined1 *)(param_1 + 1) = 0;
+  return;
+}
+

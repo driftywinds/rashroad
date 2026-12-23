@@ -1,0 +1,5 @@
+test globals c=00000253153374D0 p=00007FF62C03A078 sp=300000 gmem=0000025315500000
+heap handle returned=74000100
+alloc p=0 eax=0 err=8 sp=300010
+READBACK slot0=deadbeef heap=74000100 flag=0 size=22
+FAIL line 23 p>=0x10000u&&p!=0xffffffffu

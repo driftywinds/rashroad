@@ -1,0 +1,6 @@
+FAIL 28 c->gpr[0]==14
+FAIL 29 c->gpr[0]==8
+FAIL 29 rd16(0x60001000+16)==0
+FAIL 29 rd16(0x60001000)==(uint16_t)84
+FAIL 29 rd16(0x60001000+14)==(uint16_t)46
+k32_proc registered dispatch 15 pass 5 fail

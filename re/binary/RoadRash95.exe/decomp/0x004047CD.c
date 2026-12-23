@@ -1,0 +1,16 @@
+
+int __cdecl
+__acrt_mbs_to_wcs_cp<__crt_win32_buffer_internal_dynamic_resizing>
+          (char *param_1,
+          __crt_win32_buffer<wchar_t,__crt_win32_buffer_internal_dynamic_resizing> *param_2,
+          uint param_3)
+
+{
+  int iVar1;
+  <lambda_62f6974d9771e494a5ea317cc32e971c> <Stack_5;
+  
+  iVar1 = __acrt_convert_wcs_mbs_cp<char,wchar_t,<lambda_62f6974d9771e494a5ea317cc32e971c>,__crt_win32_buffer_internal_dynamic_resizing>
+                    (param_1,param_2,&<Stack_5,param_3);
+  return iVar1;
+}
+

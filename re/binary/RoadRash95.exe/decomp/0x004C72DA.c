@@ -1,0 +1,99 @@
+
+uint __thiscall FUN_004c72da(uint *param_1,int param_2)
+
+{
+  uint uVar1;
+  uint uVar2;
+  char cVar3;
+  ushort uVar4;
+  undefined4 *puVar5;
+  ushort *puVar6;
+  int iVar7;
+  bool bVar8;
+  uint local_24;
+  uint uStack_20;
+  ushort *local_1c;
+  int local_8;
+  
+  puVar6 = (ushort *)0x0;
+  if ((char)param_1[10] == '\0') {
+    puVar5 = (undefined4 *)param_1[0x13];
+    param_1[0x13] = (uint)(puVar5 + 1);
+    puVar6 = (ushort *)*puVar5;
+    if (puVar6 == (ushort *)0x0) {
+      puVar5 = (undefined4 *)thunk_FUN_004dc155();
+      *puVar5 = 0x16;
+      puVar5 = (undefined4 *)thunk_FUN_004dbef6();
+      goto LAB_004c730f;
+    }
+    if ((*param_1 & 1) == 0) goto LAB_004c7353;
+    param_1[0x13] = (uint)(puVar5 + 2);
+    iVar7 = puVar5[1];
+    if (iVar7 == 0) {
+      if ((*param_1 & 4) != 0) {
+        __crt_stdio_input::stream_input_adapter<wchar_t>::get
+                  ((stream_input_adapter<wchar_t> *)(param_1 + 2));
+        *puVar6 = 0;
+      }
+LAB_004c7346:
+      puVar5 = (undefined4 *)thunk_FUN_004dc155();
+      *puVar5 = 0xc;
+      goto LAB_004c730f;
+    }
+  }
+  else {
+LAB_004c7353:
+    iVar7 = -1;
+  }
+  uVar1 = param_1[0xc];
+  uVar2 = param_1[0xd];
+  local_8 = iVar7;
+  if ((param_2 != 0) && (iVar7 != -1)) {
+    local_8 = iVar7 + -1;
+  }
+  uStack_20 = 0;
+  local_24 = 0;
+  local_1c = puVar6;
+  while( true ) {
+    if (((uVar1 != 0 || uVar2 != 0) && (local_24 == uVar1)) && (uStack_20 == uVar2))
+    goto LAB_004c740f;
+    uVar4 = __crt_stdio_input::stream_input_adapter<wchar_t>::get
+                      ((stream_input_adapter<wchar_t> *)(param_1 + 2));
+    cVar3 = thunk_FUN_004ccb67(param_2,uVar4);
+    if (cVar3 == '\0') break;
+    if ((char)param_1[10] == '\0') {
+      if (local_8 == 0) {
+        if (iVar7 != -1) {
+          *puVar6 = 0;
+        }
+        goto LAB_004c7346;
+      }
+      *local_1c = uVar4;
+      local_1c = local_1c + 1;
+      local_8 = local_8 + -1;
+    }
+    bVar8 = 0xfffffffe < local_24;
+    local_24 = local_24 + 1;
+    uStack_20 = uStack_20 + bVar8;
+  }
+  __crt_stdio_input::stream_input_adapter<wchar_t>::unget
+            ((stream_input_adapter<wchar_t> *)(param_1 + 2),uVar4);
+LAB_004c740f:
+  puVar6 = (ushort *)(local_24 | uStack_20);
+  puVar5 = (undefined4 *)0x0;
+  if (puVar6 == (ushort *)0x0) {
+LAB_004c730f:
+    return (uint)puVar5 & 0xffffff00;
+  }
+  if ((param_2 == 0) && ((local_24 != uVar1 || (uStack_20 != uVar2)))) {
+    puVar6 = (ushort *)(*param_1 & 4);
+    puVar5 = (undefined4 *)0x0;
+    if (puVar6 == (ushort *)0x0) goto LAB_004c730f;
+  }
+  if (((char)param_1[10] == '\0') && (param_2 != 0)) {
+    *local_1c = 0;
+    puVar6 = local_1c;
+  }
+  return CONCAT31((int3)((uint)puVar6 >> 8),1);
+}
+

@@ -1,0 +1,20 @@
+CP1252 input 81 host 0081 hle 0000
+FAIL line 30: host[0]==h16[0]
+CP1252 reverse 0081 host 81 hle 00
+FAIL line 32: back[0]==hb[0]
+CP1252 input 8D host 008D hle 0000
+FAIL line 30: host[0]==h16[0]
+CP1252 reverse 008D host 8D hle 00
+FAIL line 32: back[0]==hb[0]
+CP1252 input 8F host 008F hle 0000
+FAIL line 30: host[0]==h16[0]
+CP1252 reverse 008F host 8F hle 00
+FAIL line 32: back[0]==hb[0]
+CP1252 input 90 host 0090 hle 0000
+FAIL line 30: host[0]==h16[0]
+CP1252 reverse 0090 host 90 hle 00
+FAIL line 32: back[0]==hb[0]
+CP1252 input 9D host 009D hle 0000
+FAIL line 30: host[0]==h16[0]
+CP1252 reverse 009D host 9D hle 00
+FAIL line 32: back[0]==hb[0]

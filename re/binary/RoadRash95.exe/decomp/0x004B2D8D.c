@@ -1,0 +1,116 @@
+
+undefined4 __fastcall FUN_004b2d8d(undefined4 *param_1)
+
+{
+  char *pcVar1;
+  undefined4 *puVar2;
+  char cVar3;
+  undefined4 uVar4;
+  uint uVar5;
+  formatting_buffer *pfVar6;
+  char *pcVar7;
+  uint uVar8;
+  formatting_buffer *pfVar9;
+  short *psVar10;
+  int iVar11;
+  undefined4 local_18;
+  undefined4 local_14;
+  short *local_10;
+  undefined4 *local_c;
+  formatting_buffer *local_8;
+  
+  param_1[7] = param_1[7] | 0x10;
+  local_c = param_1;
+  cVar3 = thunk_FUN_004b7733();
+  if (cVar3 == '\0') {
+LAB_004b2f59:
+    uVar4 = 0;
+  }
+  else {
+    cVar3 = thunk_FUN_004a9d62();
+    if (cVar3 != '\0') {
+      iVar11 = param_1[9];
+      if (iVar11 < 0) {
+        if ((*(short *)((int)param_1 + 0x2e) == 0x61) || (*(short *)((int)param_1 + 0x2e) == 0x41))
+        {
+          iVar11 = 0xd;
+        }
+        else {
+          iVar11 = 6;
+        }
+        param_1[9] = iVar11;
+      }
+      else if ((iVar11 == 0) &&
+              ((*(short *)((int)param_1 + 0x2e) == 0x67 || (*(short *)((int)param_1 + 0x2e) == 0x47)
+               ))) {
+        param_1[9] = 1;
+        iVar11 = 1;
+      }
+      pfVar9 = (formatting_buffer *)(param_1 + 0xf);
+      local_8 = pfVar9;
+      cVar3 = thunk_FUN_004990a9(iVar11 + 0x15d,param_1[2]);
+      if (cVar3 == '\0') {
+        uVar5 = __crt_stdio_output::formatting_buffer::count<char>(pfVar9);
+        param_1[9] = uVar5 - 0x15d;
+      }
+      pfVar6 = (formatting_buffer *)param_1[0x110];
+      if ((formatting_buffer *)param_1[0x110] == (formatting_buffer *)0x0) {
+        pfVar6 = pfVar9;
+      }
+      local_18 = 0;
+      local_14 = 0;
+      param_1[0xc] = pfVar6;
+      cVar3 = thunk_FUN_0049b4a8(&local_18);
+      if (cVar3 == '\0') goto LAB_004b2f59;
+      local_10 = (short *)((int)param_1 + 0x2e);
+      cVar3 = *(char *)local_10;
+      uVar5 = __crt_stdio_output::formatting_buffer::count<char>(pfVar9);
+      pcVar7 = __crt_stdio_output::formatting_buffer::scratch_data<char>(pfVar9);
+      uVar8 = __crt_stdio_output::formatting_buffer::count<char>(local_8);
+      pfVar9 = *(formatting_buffer **)(local_8 + 0x404);
+      if (*(formatting_buffer **)(local_8 + 0x404) == (formatting_buffer *)0x0) {
+        pfVar9 = local_8;
+      }
+      thunk_FUN_004dec87(&local_18,pfVar9,uVar8,pcVar7,uVar5,(int)cVar3,local_c[9],*local_c,
+                         local_c[1],1,local_c[2]);
+      puVar2 = local_c;
+      psVar10 = local_10;
+      if ((((uint)local_c[7] >> 5 & 1) != 0) && (local_c[9] == 0)) {
+        iVar11 = local_c[2];
+        if (*(char *)(iVar11 + 0x14) == '\0') {
+          thunk_FUN_004b63e0();
+          psVar10 = (short *)((int)puVar2 + 0x2e);
+        }
+        thunk_FUN_004a6333(puVar2[0xc],iVar11 + 0xc);
+      }
+      if (((*psVar10 == 0x67) || (*psVar10 == 0x47)) && (((uint)puVar2[7] >> 5 & 1) == 0)) {
+        iVar11 = puVar2[2];
+        if (*(char *)(iVar11 + 0x14) == '\0') {
+          thunk_FUN_004b63e0();
+        }
+        thunk_FUN_004a5f27(puVar2[0xc],iVar11 + 0xc);
+      }
+      pcVar7 = (char *)puVar2[0xc];
+      cVar3 = *pcVar7;
+      if (cVar3 == '-') {
+        puVar2[7] = puVar2[7] | 0x40;
+        pcVar7 = pcVar7 + 1;
+        puVar2[0xc] = pcVar7;
+        cVar3 = *pcVar7;
+      }
+      if (((cVar3 == 'i') || (cVar3 == 'I')) || ((cVar3 == 'n' || (cVar3 == 'N')))) {
+        puVar2[7] = puVar2[7] & 0xfffffff7;
+        *(undefined2 *)((int)puVar2 + 0x2e) = 0x73;
+      }
+      pcVar1 = pcVar7 + 1;
+      do {
+        cVar3 = *pcVar7;
+        pcVar7 = pcVar7 + 1;
+      } while (cVar3 != '\0');
+      puVar2[0xd] = (int)pcVar7 - (int)pcVar1;
+    }
+    uVar4 = 1;
+  }
+  return uVar4;
+}
+

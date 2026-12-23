@@ -1,0 +1,6 @@
+RUNNING push_ret_abort (an abort is expected)
+[rr] fatal: call/return mismatch: expected return 00408005, RET set eip 0040800c
+[rr] guest eip 0040800c eflags 00000202 esp 1bfffefc ebp 50607080 fs 1e000000
+[rr] guest eax 11223344 ebx 10203040 ecx 55667788 edx 99aabbcc esi 12345678 edi 87654321
+[rr] last 1 guest calls (newest first):
+[rr]   call 00408000 -> 00408006

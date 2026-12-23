@@ -1,0 +1,20 @@
+
+bool __thiscall
+__crt_stdio_input::format_string_parser<wchar_t>::should_default_to_wide
+          (format_string_parser<wchar_t> *this,wchar_t param_1)
+
+{
+  bool bVar1;
+  
+  if ((param_1 == L'C') || (param_1 == L'S')) {
+    bVar1 = false;
+  }
+  else if (*(int *)(this + 0x28) == 0xb) {
+    bVar1 = true;
+  }
+  else {
+    bVar1 = (*(uint *)this & 2) != 0;
+  }
+  return bVar1;
+}
+

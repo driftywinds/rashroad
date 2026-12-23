@@ -1,0 +1,12 @@
+# probe keys during credits
+5000 key down 27
+5100 key up 27
+8000 key down 32
+8100 key up 32
+11000 key down 13
+11100 key up 13
+14000 mouse move 320 240
+14100 mouse down 0
+14200 mouse up 0
+17000 key down 65
+17100 key up 65

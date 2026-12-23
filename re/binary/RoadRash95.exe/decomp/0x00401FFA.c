@@ -1,0 +1,24 @@
+
+/* WARNING: This is an inlined function */
+/* WARNING: Unable to track spacebase fully for stack */
+
+void __SEH_prolog4(undefined4 param_1,int param_2)
+
+{
+  undefined4 unaff_EBX;
+  undefined4 unaff_ESI;
+  undefined4 unaff_EDI;
+  undefined4 unaff_retaddr;
+  uint auStack_1c [5];
+  undefined1 auStack_8 [8];
+  
+  param_2 = -param_2;
+  *(undefined4 *)((int)auStack_1c + param_2 + 0x10) = unaff_EBX;
+  *(undefined4 *)((int)auStack_1c + param_2 + 0xc) = unaff_ESI;
+  *(undefined4 *)((int)auStack_1c + param_2 + 8) = unaff_EDI;
+  *(uint *)((int)auStack_1c + param_2 + 4) = DAT_005a58c0 ^ (uint)((int)register0x00000010 + 8);
+  *(undefined4 *)((int)auStack_1c + param_2) = unaff_retaddr;
+  ExceptionList = auStack_8;
+  return;
+}
+

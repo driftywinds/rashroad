@@ -1,0 +1,2 @@
+CAP8 got=7 esp=301010
+k32_proc registered dispatch 20 pass 0 fail

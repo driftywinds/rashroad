@@ -1,0 +1,11 @@
+
+void _JumpToContinuation(void *param_1,EHRegistrationNode *param_2)
+
+{
+  ExceptionList = *(void **)ExceptionList;
+                    /* WARNING: Could not recover jumptable at 0x00495c64. Too many branches */
+                    /* WARNING: Treating indirect jump as call */
+  (*param_1)();
+  return;
+}
+

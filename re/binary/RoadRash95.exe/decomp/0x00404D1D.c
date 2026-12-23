@@ -1,0 +1,23 @@
+
+input_processor<char,__crt_stdio_input::string_input_adapter<char>_> * __thiscall
+__crt_stdio_input::input_processor<char,__crt_stdio_input::string_input_adapter<char>_>::
+input_processor<char,__crt_stdio_input::string_input_adapter<char>_>
+          (input_processor<char,__crt_stdio_input::string_input_adapter<char>_> *this,
+          string_input_adapter<char> *param_1,__uint64 param_2,char *param_3,
+          __crt_locale_pointers *param_4,char *param_5)
+
+{
+  undefined4 in_stack_00000008;
+  
+  *(undefined4 *)this = in_stack_00000008;
+  *(undefined4 *)(this + 4) = (undefined4)param_2;
+  *(undefined4 *)(this + 8) = *(undefined4 *)param_1;
+  *(undefined4 *)(this + 0xc) = *(undefined4 *)(param_1 + 4);
+  *(undefined4 *)(this + 0x10) = *(undefined4 *)(param_1 + 8);
+  thunk_FUN_004c7da0(in_stack_00000008,param_2);
+  *(undefined4 *)(this + 0x70) = 0;
+  *(char **)(this + 0x68) = param_3;
+  *(__crt_locale_pointers **)(this + 0x6c) = param_4;
+  return this;
+}
+

@@ -1,0 +1,4 @@
+# timed input script: <ms> <op> ...
+# ops: key down|up <vk>, mouse move <x> <y>, mouse down|up <btn>, wheel <delta>, quit
+8000 key down 13
+8100 key up 13

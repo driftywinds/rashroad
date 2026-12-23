@@ -1,0 +1,47 @@
+0 text Electronic Arts
+800 key down 32
+900 key up 32
+5000 mouse move 260 431
+5500 mouse down 0
+5650 mouse up 0
+7500 mouse move 260 431
+8000 mouse down 0
+8150 mouse up 0
+10000 mouse move 40 431
+10500 mouse down 0
+10650 mouse up 0
+12500 mouse move 40 431
+13000 mouse down 0
+13150 mouse up 0
+15000 mouse move 420 431
+15500 mouse down 0
+15650 mouse up 0
+17500 mouse move 60 183
+18000 mouse down 0
+18150 mouse up 0
+20000 key down 27
+20120 key up 27
+22500 mouse move 60 183
+23000 mouse down 0
+23150 mouse up 0
+24700 key down 8
+24750 key down 8
+24800 key down 8
+24850 key down 8
+24900 key down 8
+24950 key down 8
+25250 char 80
+25350 char 101
+25450 char 97
+25550 char 114
+25650 char 108
+25750 char 50
+27150 key down 13
+27250 key up 13
+28750 mouse move 60 127
+29250 mouse down 0
+29400 mouse up 0
+31250 key down 40
+31350 key up 40
+32250 key down 13
+32350 key up 13

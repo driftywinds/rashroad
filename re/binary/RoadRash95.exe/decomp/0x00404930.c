@@ -1,0 +1,19 @@
+
+ushort __cdecl
+__crt_stdio_input::skip_whitespace<__crt_stdio_input::string_input_adapter,wchar_t>
+          (string_input_adapter<wchar_t> *param_1,__crt_locale_pointers *param_2)
+
+{
+  ushort _C;
+  int iVar1;
+  
+  do {
+    _C = string_input_adapter<wchar_t>::get(param_1);
+    if (_C == 0xffff) {
+      return 0xffff;
+    }
+    iVar1 = _iswctype(_C,8);
+  } while (iVar1 != 0);
+  return _C;
+}
+

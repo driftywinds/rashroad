@@ -1,0 +1,6 @@
+5000 key down 32
+5100 key up 32
+8000 key down 32
+8100 key up 32
+11000 mouse move 320 240
+12000 mouse move 200 300

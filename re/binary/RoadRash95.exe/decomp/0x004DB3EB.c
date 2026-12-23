@@ -1,0 +1,24 @@
+
+void FUN_004db3eb(void)
+
+{
+  code *pcVar1;
+  int iVar2;
+  BOOL BVar3;
+  
+  iVar2 = ___acrt_get_sigabrt_handler();
+  if (iVar2 != 0) {
+    thunk_FUN_004f04b5(0x16);
+  }
+  if (((byte)DAT_005a5b84 & 2) != 0) {
+    BVar3 = IsProcessorFeaturePresent(0x17);
+    if (BVar3 != 0) {
+      pcVar1 = (code *)swi(0x29);
+      (*pcVar1)();
+    }
+    ___acrt_call_reportfault(3,0x40000015,1);
+  }
+                    /* WARNING: Subroutine does not return */
+  thunk_FUN_004bc025(3);
+}
+

@@ -1,0 +1,108 @@
+# Road Rash port — Android project (owner: android)
+
+Status, measurements and open issues: `port/docs/android/STATUS.md`. Asset plan:
+`port/docs/android/ASSETS.md`. Controls: `port/docs/android/CONTROLS.md`.
+**Nothing here has been built or run on Android yet** (no SDK/NDK on the authoring host).
+Gradle 9.8.1 did configure the project with AGP 9.5.3 and then stopped at the missing SDK.
+
+## Layout
+
+```
+port/build_android.ps1                     checks SDK/JDK, fetches SDL3 source, runs gradlew
+port/android/
+  settings.gradle, build.gradle            AGP 9.5.3 (google() + mavenCentral())
+  gradle.properties, gradlew(.bat)         Gradle 9.8.1 wrapper (from SDL3 template)
+  app/build.gradle                         compileSdk/targetSdk 36, minSdk 26, arm64-v8a only
+  app/src/main/AndroidManifest.xml         landscape, immersive, no storage permissions
+  app/src/main/java/org/libsdl/app/*.java  unmodified SDL3 3.4.22 activity (zlib)
+  app/src/main/java/com/roadrash/port/     RoadRashActivity, AssetImporter
+  app/src/main/cpp/CMakeLists.txt          SDL3 (shared) + libmain
+  app/src/main/cpp/android_main.c          SDL_main -> runtime/main.c (renamed rr_runtime_main)
+  app/src/main/cpp/android_app.c           paths, JNI, pause/resume
+  app/src/main/cpp/android_lifecycle.h     rr_android_is_paused / rr_android_set_paused
+  app/src/main/res/...                     launcher icons + strings (from SDL template)
+  third_party/SDL3-3.4.22-LICENSE.txt      SDL licence
+  third_party/SDL3-3.4.22/                 NOT in git: fetched by build_android.ps1 (47.5 MB source)
+```
+
+Provenance: `org/libsdl/app/*.java`, `res/`, `gradlew*`, `gradle-wrapper.jar` and
+`proguard-rules.pro` are copied byte-for-byte from the official SDL **3.4.22** source
+release (`https://github.com/libsdl-org/SDL/releases/download/release-3.4.22/SDL3-3.4.22.tar.gz`,
+15,668,511 bytes, SHA-256 `60311D7EB782BA4DB8D8CF29C01C25E04071973A464A31DD96016DCDBE3EC9427`),
+the same version as `port/third_party/SDL3-3.4.22`. `build_android.ps1` downloads and
+hash-checks that tarball into `third_party/SDL3-3.4.22/` when it is missing, so CMake can
+`add_subdirectory` the real SDL3 sources.
+
+## Versions and why
+
+| Tool | Version | Reason |
+|---|---|---|
+| AGP | 9.5.3 | latest stable in google() Maven metadata on 2026-12-23; needs Gradle ≥ 9.6.0, JDK ≥ 17, default CDT/build-tools 36.0.0, default NDK 28.2.13676358, supports up to API 37 |
+| Gradle | 9.8.1 | already cached locally; ≥ AGP minimum 9.6.0 |
+| JDK | 17+ | JAVA_HOME has Temurin 17.0.20.1, AGP 9.5 default |
+| compile/target SDK | 36 | stable platform package `platforms;android-36` (65.9 MB); below AGP max 37 |
+| minSdk | 26 | Android 8.0; matches NDK app needs and modern gamepad/touch APIs; SDL3 itself supports 21 |
+| NDK | 28.2.13676358 (r28c) | AGP default; 16 KB-aligned shared libraries by default from r28 |
+| CMake | 4.1.2 | SDK package available; SDL 3.4.22 accepts CMake 3.16…4.4 |
+| Build-tools | 36.0.0 | AGP 9.5 default |
+
+No AndroidX, Kotlin or external app dependencies: plain Java + platform APIs only.
+
+## Native build
+
+`CMakeLists.txt` adds SDL3 with `SDL_SHARED=ON`, `SDL_STATIC=OFF`, `SDL_TEST_LIBRARY=OFF`,
+`SDL_TESTS=OFF`, `SDL_EXAMPLES=OFF`, `SDL_INSTALL=OFF`, then builds `libmain.so` from:
+all `generated/*.c`; `runtime/*.c` except `rt_slice.c`, `rr_entries.c` and `main.c`
+(`main.c` is compiled separately with `main=rr_runtime_main`); `hle/*.c` (top level, no
+`wip`); `platform/*.c`; `android_app.c`; `android_main.c`. Flags: `-std=c11 -O2
+-fno-strict-aliasing -fwrapv -Wall` with only the generated-code noise classes disabled;
+`-D_POSIX_C_SOURCE=200809L` exposes POSIX declarations under strict C11. Link:
+`SDL3::SDL3 log`, `-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384`
+(the same alignment flags are forced on `SDL3-shared`).
+
+On Android `SDLActivity` loads `libSDL3.so` then `libmain.so` and calls `SDL_main`.
+`runtime/main.c` is reused unchanged: `android_main.c` ignores SDL's argv, asks
+`rr_android_prepare_main()` for the imported `RoadRash95.exe` path, and calls
+`rr_runtime_main(2, {"RoadRash95.exe", pe_path})`. No generated code or runtime source was
+modified by the Android work.
+
+## Paths, storage, lifecycle
+
+- `filesDir/gamedata` ← `ROADRASH_ROOT` + `hle_runtime_start()`; `filesDir/saves` ←
+  `ROADRASH_PREFS` (read by `hle_preferences_dir()` / `hle_platform_pref_dir()`).
+- `RoadRashActivity.onCreate` calls `nativeSetPaths(getFilesDir())` after `super.onCreate`
+  (which loads the libraries). If the minimal data set is missing, an AlertDialog offers
+  the SAF folder picker; `AssetImporter` copies on a background thread into
+  `filesDir/gamedata` (videos/manuals/Steam files skipped unless `COPY_VIDEOS=true`).
+- `onPause`: `nativeSetPaused(true)` **before** `super.onPause()` → lock-free atomic flag,
+  `rr_audio_set_suspended(1)` (SDL_PauseAudioStreamDevice; pump/render/MIDI callbacks
+  gated) and `rr_winmm_timer_set_paused(1)` (timer thread stops firing; deadlines shifted on
+  resume). `user32.c` timer delivery and (to be wired by kernel2) the integration loop also
+  read `rr_android_is_paused()`. `onResume`: `super.onResume()` then `nativeSetPaused(false)`.
+- Manifest: `sensorLandscape`, `Theme.NoTitleBar.Fullscreen` + SDL immersive sticky flags,
+  `configChanges` includes orientation/screenSize/density so rotation does not recreate
+  the process, `allowBackup=false`, `enableOnBackInvokedCallback=false` (SDL handles Back),
+  only `VIBRATE` permission.
+
+## 16 KB pages and the 4 GiB guest window
+
+- ELF `LOAD` alignment: see STATUS §3; NDK r28 default and explicit linker flags, AGP
+  uncompressed libs. Re-check after the first real build with
+  `llvm-readelf -l libmain.so` (LOAD `Align 0x4000`).
+- `mem.c` POSIX reservation: `mmap(NULL, 4 GiB, PROT_NONE, MAP_PRIVATE|MAP_ANONYMOUS|
+  MAP_NORESERVE)` is sound for arm64 Android (page-aligned by the kernel, no commit charge);
+  `mprotect` rounding to 16 KB stays inside `g_mem`. Physical memory is only consumed for
+  committed pages — footprint is unmeasured. POSIX has no lazy SIGSEGV commit yet
+  (recomp-core notified); until then Android depends on explicit `rr_mem_commit` calls
+  (kernel2 confirmed the heap/VirtualAlloc/map paths make them).
+
+## What is verified vs not
+
+- Verified: environment search; official package sizes/licences; SDL3 source download and
+  hash; C compilation probes for aarch64-w64-mingw32 and aarch64-linux-musl; lld 16 KB flag
+  behaviour; `build_android.ps1` missing-SDK report; Gradle 9.8.1 + AGP 9.5.3 configured
+  the build scripts up to the SDK check; javac parsed the new Java files.
+- Not verified: Java compilation against android.jar, CMake configure, NDK/bionic compile,
+  JNI symbol linkage, APK packaging, install, launch, asset import, lifecycle, touch and
+  gamepad behaviour. Treat all of `port/android` runtime code as untested until the first
+  real build and device run.

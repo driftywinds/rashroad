@@ -1,0 +1,54 @@
+
+/* WARNING: Function: __SEH_prolog4 replaced with injection: SEH_prolog4 */
+
+int __cdecl __alloc_osfhnd(void)
+
+{
+  LPCRITICAL_SECTION p_Var1;
+  int iVar2;
+  uint uVar3;
+  LPCRITICAL_SECTION lpCriticalSection;
+  int iVar4;
+  void *pvStack_14;
+  
+  ___acrt_lock(7);
+  uVar3 = 0xffffffff;
+  iVar4 = 0;
+  do {
+    if (0x7f < iVar4) {
+LAB_004ec4a3:
+      FUN_004ec53f();
+      ExceptionList = pvStack_14;
+      return uVar3;
+    }
+    p_Var1 = (LPCRITICAL_SECTION)(&DAT_005d6308)[iVar4];
+    if (p_Var1 == (LPCRITICAL_SECTION)0x0) {
+      iVar2 = ___acrt_lowio_create_handle_array();
+      (&DAT_005d6308)[iVar4] = iVar2;
+      if (iVar2 != 0) {
+        DAT_005d6570 = DAT_005d6570 + 0x40;
+        uVar3 = iVar4 << 6;
+        ___acrt_lowio_lock_fh(uVar3);
+        *(undefined1 *)((&DAT_005d6308)[(int)uVar3 >> 6] + 0x28) = 1;
+      }
+      goto LAB_004ec4a3;
+    }
+    for (lpCriticalSection = p_Var1;
+        lpCriticalSection != (LPCRITICAL_SECTION)&p_Var1[0x95].RecursionCount;
+        lpCriticalSection = (LPCRITICAL_SECTION)&lpCriticalSection[2].RecursionCount) {
+      if (((uint)lpCriticalSection[1].LockSemaphore & 1) == 0) {
+        EnterCriticalSection(lpCriticalSection);
+        if (((uint)lpCriticalSection[1].LockSemaphore & 1) == 0) {
+          uVar3 = iVar4 * 0x40 + ((int)lpCriticalSection - (int)p_Var1) / 0x38;
+          iVar4 = (uVar3 & 0x3f) * 0x38;
+          *(undefined1 *)((&DAT_005d6308)[(int)uVar3 >> 6] + 0x28 + iVar4) = 1;
+          *(undefined4 *)((&DAT_005d6308)[(int)uVar3 >> 6] + 0x18 + iVar4) = 0xffffffff;
+          goto LAB_004ec4a3;
+        }
+        LeaveCriticalSection(lpCriticalSection);
+      }
+    }
+    iVar4 = iVar4 + 1;
+  } while( true );
+}
+

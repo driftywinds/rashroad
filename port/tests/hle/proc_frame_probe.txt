@@ -1,0 +1,2 @@
+call1 eax=14 esp=300010 NUL=0
+call2 eax=4 esp=300010 first=52 last=eeee garbage=eeee sp0=deadbeef sp4=0 sp8=60001000 sp12=8

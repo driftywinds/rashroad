@@ -1,0 +1,5 @@
+// Road Rash port Android project. Android Gradle Plugin 9.5.3 requires Gradle >= 9.6.0 and JDK >= 17
+// (checked against the AGP 9.5 release notes, 2026-12-22); Gradle 9.8.1 is the wrapper version.
+plugins {
+    id 'com.android.application' version '9.5.3' apply false
+}
