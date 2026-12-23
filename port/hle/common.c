@@ -58,13 +58,24 @@ uint32_t hle_error_get(void)
 }
 
 /* ---------------------------------------------------------- clock + waits */
+/* RR_TIME_SCALE=<n>: test aid, the game's clock runs n times faster (2..8). */
+static uint64_t time_scale(void)
+{
+    static uint64_t scale;
+    if (!scale) {
+        const char *env = getenv("RR_TIME_SCALE");
+        int n = env ? atoi(env) : 1;
+        scale = n >= 1 && n <= 8 ? (uint64_t)n : 1u;
+    }
+    return scale;
+}
 uint64_t hle_mono_ns(void)
 {
-    return os_mono_ns();
+    return os_mono_ns() * time_scale();
 }
 uint32_t hle_mono_ms(void)
 {
-    return (uint32_t)(os_mono_ns() / 1000000ull);
+    return (uint32_t)(hle_mono_ns() / 1000000ull);
 }
 uint32_t hle_now_ms(void)
 {

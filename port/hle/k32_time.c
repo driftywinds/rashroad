@@ -47,7 +47,7 @@ void hle_kernel32_QueryPerformanceCounter(Cpu *c)
         hle_ret(c, 0, 1);
         return;
     }
-    wr64(out, os_mono_ns());
+    wr64(out, hle_mono_ns());
     hle_ret(c, 1, 1);
 }
 

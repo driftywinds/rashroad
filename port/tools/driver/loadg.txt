@@ -1,0 +1,14 @@
+0 text Electronic Arts
+800 key down 32
+900 key up 32
+5000 mouse move 480 431
+5500 mouse down 0
+5650 mouse up 0
+7500 mouse move 60 127
+8000 mouse down 0
+8150 mouse up 0
+10000 key down 13
+10120 key up 13
+12500 mouse move 60 407
+13000 mouse down 0
+13150 mouse up 0
