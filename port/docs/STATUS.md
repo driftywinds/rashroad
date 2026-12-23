@@ -13,6 +13,8 @@ earlier states; where they disagree, this file is current.
 - Test suites: kernel, audio, user32 (`tests/hle`, `tests/audio`, `tests/video`).
 
 ## Not checked
+- **Finish-line results screen.** The AI reaches the finish of The City (8.5 km, about 300 s); the 6 s capture
+  interval then recorded nothing more. Repeat `finish4` for 420 s with a 300 ms interval.
 - Buying a bike; finishing a Big Game race; Mano-a-Mano beyond its first menu (network play).
 - Playing with a real gamepad; the gamepad and touch paths of the new dialogs.
 - Closing the window during a race since the message queue change.
@@ -34,4 +36,4 @@ The game folder is only read.
 without a window or sound and writes a contact sheet to `docs/hle/evidence/`. `mk.sh` writes click scripts.
 Use a short interval (50 ms) for menus: a screen drawn once inside the interval is not captured.
 Set `ROADRASH_PREFS` to a scratch folder holding a copy of `registry.dat`. `RR_TIME_SCALE=<2..8>`
-speeds up the game clock for long runs.
+speeds up the game clock, but with 4 and 6 the race never started: do not rely on it yet.
