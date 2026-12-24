@@ -49,7 +49,7 @@ const TestImportEntry *rr_import_table(size_t *n)
 int rr_modal_available(void) { return 0; }
 int rr_modal_pick(int save, const char *title, const char *note, const void *entries, int count, char name[32])
 {
-    (void)save; (void)title; (void)names; (void)count; (void)name;
+    (void)save; (void)title; (void)note; (void)entries; (void)count; (void)name;
     return 0;
 }
 int rr_modal_message(const char *title, const char *text, unsigned type)
