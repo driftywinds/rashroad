@@ -18,9 +18,9 @@ import java.util.Deque;
  * Copies a user-picked Storage Access Framework folder tree into app-private storage
  * (filesDir/gamedata). Only the original game files are expected; nothing is modified.
  *
- * Only the folders and files the game reads are copied. Of the clips that is VIDEO/*.AVI (about
- * 300 MB); the .MP4 versions (2.7 GB in VIDEO and VIDEO_UP) are not played by the port. Saved games (*.RRS) in the folder are copied too; new
- * saves go to filesDir/saves (ROADRASH_PREFS).
+ * Only the folders and files the game reads are copied. The clips are optional: VIDEO/*.AVI, about
+ * 300 MB. The .MP4 versions (2.7 GB in VIDEO and VIDEO_UP) are not played by the port. Saved games
+ * (*.RRS) in the folder are copied too; new saves go to filesDir/saves (ROADRASH_PREFS).
  */
 final class AssetImporter {
     private static final String TAG = "RoadRashImport";
@@ -145,9 +145,10 @@ final class AssetImporter {
     /**
      * Walks the picked tree and copies files into filesDir/gamedata. Blocking; call from a
      * background thread. Returns the number of files actually copied (existing same-size files
-     * are skipped, so a repeated import of the same folder copies nothing).
+     * are skipped, so a repeated import of the same folder copies nothing). Without withVideos the
+     * clips are left out; clips that are already there stay.
      */
-    static int importTree(ContentResolver resolver, Uri treeUri, File filesDir) throws IOException {
+    static int importTree(ContentResolver resolver, Uri treeUri, File filesDir, boolean withVideos) throws IOException {
         File gameDir = new File(filesDir, GAMEDATA_DIR);
         if (!gameDir.isDirectory() && !gameDir.mkdirs()) {
             throw new IOException("cannot create " + gameDir);
@@ -182,7 +183,8 @@ final class AssetImporter {
                     }
                     String rel = dir.relDir.isEmpty() ? name : dir.relDir + "/" + name;
                     if (DocumentsContract.Document.MIME_TYPE_DIR.equals(mime)) {
-                        if (dir.relDir.isEmpty() && !wantedDir(name)) {
+                        if (dir.relDir.isEmpty()
+                                && (!wantedDir(name) || (!withVideos && VIDEO_DIR.equalsIgnoreCase(name)))) {
                             Log.i(TAG, "skipping directory " + rel);
                             continue;
                         }

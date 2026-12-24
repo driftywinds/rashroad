@@ -28,6 +28,8 @@ void hle_winmm_midiOutPrepareHeader(Cpu *c);
 void hle_winmm_midiOutUnprepareHeader(Cpu *c);
 void hle_winmm_midiOutReset(Cpu *c);
 void hle_winmm_midiOutSetVolume(Cpu *c);
+/* The player's music slider, 0..1. */
+void rr_midi_set_gain(double gain);
 #ifdef __cplusplus
 }
 #endif

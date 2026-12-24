@@ -69,9 +69,30 @@ static uint64_t time_scale(void)
     }
     return scale;
 }
+static _Atomic uint64_t g_clock_frozen; /* the time it stands at, 0 = running */
+static _Atomic uint64_t g_clock_lost;   /* the time spent frozen so far */
 uint64_t hle_mono_ns(void)
 {
-    return os_mono_ns() * time_scale();
+    for (;;) {
+        uint64_t frozen = g_clock_frozen;
+        uint64_t lost = g_clock_lost;
+        uint64_t now = os_mono_ns() * time_scale();
+        if (frozen) {
+            return frozen;
+        }
+        if (!g_clock_frozen && lost == g_clock_lost) { /* no change in between */
+            return now - lost;
+        }
+    }
+}
+void hle_clock_freeze(int on)
+{
+    if (on && !g_clock_frozen) {
+        g_clock_frozen = hle_mono_ns();
+    } else if (!on && g_clock_frozen) {
+        g_clock_lost = os_mono_ns() * time_scale() - g_clock_frozen;
+        g_clock_frozen = 0;
+    }
 }
 uint32_t hle_mono_ms(void)
 {

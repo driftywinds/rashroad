@@ -1,4 +1,6 @@
-# Builds the Android APK. A tag such as v0.1.0 also publishes it as a GitHub release.
+# Builds the Android APK and publishes it as a GitHub release. The version number comes from the tag
+# (push v1.2.3) or from the "version" box of a manual run, and the app gets the same number. The
+# version code is this workflow's run number, so every build installs over the one before.
 # Secrets (Settings > Secrets and variables > Actions):
 #   KEYSTORE_BASE64    release.keystore, base64 encoded
 #   KEYSTORE_PASSWORD  keystore password
@@ -11,6 +13,15 @@ on:
   push:
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      version:
+        description: Version number, for example 1.2.3
+        required: true
+        type: string
+      publish:
+        description: Publish it as a GitHub release (off = only the APK as a build artifact)
+        type: boolean
+        default: true
 
 permissions:
   contents: write
@@ -27,6 +38,37 @@ jobs:
       KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
     steps:
       - uses: actions/checkout@v7
+
+      - name: Work out the version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_PUBLISH: ${{ inputs.publish }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            version="$INPUT_VERSION"; publish="$INPUT_PUBLISH"
+          else
+            version="$GITHUB_REF_NAME"; publish=true
+          fi
+          version="${version#v}"
+          if ! [[ "$version" =~ ^[0-9]+(\.[0-9]+){1,3}(-[0-9A-Za-z.]+)?$ ]]; then
+            echo "::error::'$version' is not a version number such as 1.2.3 or 1.2.3-beta1"
+            exit 1
+          fi
+          if [ "$publish" = true ] && [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::error::KEYSTORE_BASE64 is not set; a release must be signed."
+            exit 1
+          fi
+          if [ "$publish" = true ] && gh release view "v$version" > /dev/null 2>&1; then
+            echo "::error::Release v$version exists already; choose a new version number."
+            exit 1
+          fi
+          {
+            echo "RR_VERSION_NAME=$version"
+            echo "RR_VERSION_CODE=$GITHUB_RUN_NUMBER"
+            echo "PUBLISH=$publish"
+          } >> "$GITHUB_ENV"
+          echo "Version $version, version code $GITHUB_RUN_NUMBER, publish: $publish" >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/setup-java@v6
         with:
@@ -57,12 +99,6 @@ jobs:
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode --ignore-garbage > "$RUNNER_TEMP/release.keystore"
           keytool -list -keystore "$RUNNER_TEMP/release.keystore" -storepass:env KEYSTORE_PASSWORD -alias "$KEY_ALIAS" > /dev/null
 
-      - name: Require signing secrets for a release
-        if: env.KEYSTORE_BASE64 == '' && startsWith(github.ref, 'refs/tags/')
-        run: |
-          echo "::error::KEYSTORE_BASE64 is not set; a release must be signed."
-          exit 1
-
       - name: Build signed release APK
         if: env.KEYSTORE_BASE64 != ''
         working-directory: port/android
@@ -70,14 +106,12 @@ jobs:
           RR_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           RR_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           RR_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-          RR_VERSION_CODE: ${{ github.run_number }}
         run: |
           export RR_KEYSTORE="$RUNNER_TEMP/release.keystore"
-          if [ "$GITHUB_REF_TYPE" = tag ]; then export RR_VERSION_NAME="${GITHUB_REF_NAME#v}"; fi
           chmod +x gradlew
           ./gradlew --no-daemon assembleRelease
           mkdir -p "$GITHUB_WORKSPACE/dist"
-          cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/dist/RoadRash-$GITHUB_REF_NAME-arm64.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/dist/RoadRash-$RR_VERSION_NAME-arm64.apk"
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$GITHUB_WORKSPACE"/dist/*.apk
 
       - name: Build debug APK (no signing secrets)
@@ -87,7 +121,13 @@ jobs:
           chmod +x gradlew
           ./gradlew --no-daemon assembleDebug
           mkdir -p "$GITHUB_WORKSPACE/dist"
-          cp app/build/outputs/apk/debug/app-debug.apk "$GITHUB_WORKSPACE/dist/RoadRash-debug-arm64.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "$GITHUB_WORKSPACE/dist/RoadRash-$RR_VERSION_NAME-debug-arm64.apk"
+
+      - name: Check the version inside the APK
+        run: |
+          info=$("$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging dist/*.apk | head -1)
+          echo "$info"
+          [[ "$info" == *"versionCode='$RR_VERSION_CODE'"* && "$info" == *"versionName='$RR_VERSION_NAME'"* ]]
 
       - uses: actions/upload-artifact@v7
         with:
@@ -95,10 +135,10 @@ jobs:
           path: dist/*.apk
 
       - name: Publish GitHub release
-        if: startsWith(github.ref, 'refs/tags/')
+        if: env.PUBLISH == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/*.apk --title "$GITHUB_REF_NAME" --generate-notes
+        run: gh release create "v$RR_VERSION_NAME" dist/*.apk --target "$GITHUB_SHA" --title "v$RR_VERSION_NAME" --generate-notes
 
       - name: Remove keystore
         if: always()

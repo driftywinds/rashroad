@@ -5,6 +5,8 @@ import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
 import android.util.Log;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
 import android.widget.Toast;
 
 import org.libsdl.app.SDLActivity;
@@ -97,11 +99,29 @@ public class RoadRashActivity extends SDLActivity {
         if (problem != null) {
             message = getString(R.string.import_failed, problem) + "\n\n" + message;
         }
+        // The clips are the larger part of the import and the game runs without them.
+        final RadioGroup choice = new RadioGroup(this);
+        final RadioButton gameOnly = new RadioButton(this);
+        final RadioButton withVideos = new RadioButton(this);
+        gameOnly.setText(R.string.import_game_only);
+        withVideos.setText(R.string.import_with_videos);
+        gameOnly.setId(android.R.id.button1);
+        withVideos.setId(android.R.id.button2);
+        choice.addView(gameOnly);
+        choice.addView(withVideos);
+        choice.check(getPreferences(MODE_PRIVATE).getBoolean(PREF_NO_VIDEOS, true)
+                ? gameOnly.getId() : withVideos.getId());
+        int side = (int) (20 * getResources().getDisplayMetrics().density);
+        choice.setPadding(side, side / 2, side, 0);
         new AlertDialog.Builder(this)
             .setTitle(R.string.import_title)
             .setMessage(message)
+            .setView(choice)
             .setCancelable(false)
-            .setPositiveButton(R.string.import_choose, (dialog, which) -> pickFolder())
+            .setPositiveButton(R.string.import_choose, (dialog, which) -> {
+                setVideosDeclined(choice.getCheckedRadioButtonId() == gameOnly.getId());
+                pickFolder();
+            })
             .setNegativeButton(R.string.import_quit, (dialog, which) -> finish())
             .show();
     }
@@ -116,9 +136,12 @@ public class RoadRashActivity extends SDLActivity {
             .setTitle(R.string.videos_title)
             .setMessage(message)
             .setCancelable(false)
-            .setPositiveButton(R.string.import_choose, (dialog, which) -> pickFolder())
+            .setPositiveButton(R.string.import_choose, (dialog, which) -> {
+                setVideosDeclined(false);
+                pickFolder();
+            })
             .setNegativeButton(R.string.videos_skip, (dialog, which) -> {
-                declineVideos();
+                setVideosDeclined(true);
                 nativeSetDataReady();
             })
             .show();
@@ -128,8 +151,9 @@ public class RoadRashActivity extends SDLActivity {
         return getPreferences(MODE_PRIVATE).getBoolean(PREF_NO_VIDEOS, false);
     }
 
-    private void declineVideos() {
-        getPreferences(MODE_PRIVATE).edit().putBoolean(PREF_NO_VIDEOS, true).apply();
+    /** Stored, because Android may restart the app while the folder picker is open. */
+    private void setVideosDeclined(boolean declined) {
+        getPreferences(MODE_PRIVATE).edit().putBoolean(PREF_NO_VIDEOS, declined).apply();
     }
 
     /** Asks again after a cancelled or failed import. */
@@ -170,10 +194,11 @@ public class RoadRashActivity extends SDLActivity {
             Log.w(TAG, "tree grant is not persistable; copying in this process only", e);
         }
         final android.content.Context appContext = getApplicationContext();
+        final boolean withVideos = !videosDeclined();
         sImportRunning = true;
         final AlertDialog progress = new AlertDialog.Builder(this)
             .setTitle(R.string.app_name)
-            .setMessage(R.string.import_running)
+            .setMessage(withVideos ? R.string.import_running_videos : R.string.import_running)
             .setCancelable(false)
             .show();
         getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -181,14 +206,15 @@ public class RoadRashActivity extends SDLActivity {
         // a future improvement is a foreground service or WorkManager job for very slow cards.
         new Thread(() -> {
             try {
-                int copied = AssetImporter.importTree(appContext.getContentResolver(), tree, appContext.getFilesDir());
+                int copied = AssetImporter.importTree(appContext.getContentResolver(), tree,
+                        appContext.getFilesDir(), withVideos);
                 Log.i(TAG, "imported " + copied + " files");
                 sImportRunning = false;
                 nativeSetDataReady();
                 runOnUiThread(() -> {
                     closeQuietly(progress);
                     if (!AssetImporter.hasVideos(appContext.getFilesDir())) {
-                        declineVideos(); // this copy of the game has no clips: do not ask at every start
+                        setVideosDeclined(true); // this copy of the game has no clips: do not ask at every start
                     }
                 });
             } catch (Exception e) {

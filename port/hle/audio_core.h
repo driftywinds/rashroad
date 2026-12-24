@@ -29,9 +29,12 @@ typedef struct RrCoreVoice {
     uint8_t loop;
     uint8_t paused;
     uint8_t ended;
+    uint8_t music; /* follows the music slider, not the game sounds one */
 } RrCoreVoice;
 
 void rr_core_reset(void);
+/* The player's volume sliders, 0..1; 1 leaves the samples unchanged. */
+void rr_core_set_gains(double music, double sounds);
 int rr_core_add(const uint8_t *pcm, uint32_t bytes, uint32_t rate, unsigned channels,
                 unsigned bits);
 void rr_core_remove(int slot);

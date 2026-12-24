@@ -164,6 +164,12 @@ int rr_movie_tick(void)
     return 1;
 }
 
+static int g_gain_q8 = 256;
+void rr_movie_set_gain(double gain)
+{
+    g_gain_q8 = (int)(gain * 256.0 + 0.5);
+}
+
 void rr_movie_mix(int16_t *out, unsigned frames, uint32_t rate)
 {
     uint32_t step;
@@ -185,8 +191,8 @@ void rr_movie_mix(int16_t *out, unsigned frames, uint32_t rate)
             mv.phase -= 0x10000u;
         }
         for (k = 0; k < 2u; k++) {
-            int v = out[i * 2u + k] + mv.from[k] +
-                    (int)(((int64_t)(mv.to[k] - mv.from[k]) * mv.phase) >> 16);
+            int s = mv.from[k] + (int)(((int64_t)(mv.to[k] - mv.from[k]) * mv.phase) >> 16);
+            int v = out[i * 2u + k] + s * g_gain_q8 / 256;
             out[i * 2u + k] = (int16_t)(v < -32768 ? -32768 : v > 32767 ? 32767 : v);
         }
         mv.phase += step;

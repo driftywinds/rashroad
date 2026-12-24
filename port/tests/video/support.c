@@ -337,6 +337,10 @@ uint32_t k32_current_tid(void) { return g_test_tid; }
 /* modal.c: no gamepad in the tests */
 int rr_gamepad_get(unsigned user, void *out) { (void)user; (void)out; return 0; }
 
+/* No options panel in these tests (hle/options_hold.c). */
+void hle_options_hold(void) {}
+void rr_audio_set_volumes(int master, int music, int sounds) { (void)master; (void)music; (void)sounds; }
+
 /* No clip plays in these tests (hle/video_mci.c). */
 int rr_movie_tick(void)
 {

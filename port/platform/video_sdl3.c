@@ -7,6 +7,7 @@
  */
 #include "video.h"
 #include "touch.h"
+#include "options.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -99,6 +100,7 @@ static void dump_tick(void)
     v_dump_pending = 0;
 }
 
+static void script_mouse(int kind, int x, int y);
 static void vscript_tick(void)
 {
     unsigned long long t;
@@ -132,6 +134,9 @@ static void vscript_tick(void)
                     e->kind = strcmp(w2, "down") == 0 ? 3 : 4; e->a = n1;
                 } else if (strcmp(w1, "touch") == 0 && n >= 5) { /* <ms> touch down|up <x> <y>, 0-1000 */
                     e->kind = strcmp(w2, "down") == 0 ? 10 : 11; e->a = n1; e->b = n2;
+                } else if (strcmp(w1, "window") == 0 && n >= 5) { /* a real mouse: <ms> window down|up|move <x> <y>, 0-1000 */
+                    e->kind = strcmp(w2, "down") == 0 ? 12 : strcmp(w2, "up") == 0 ? 13 : 14;
+                    e->a = n1; e->b = n2;
                 } else if (strcmp(w1, "wheel") == 0 && n >= 3) {
                     e->kind = 5; e->a = atoi(w2);
                 } else if (strcmp(w1, "text") == 0) {
@@ -205,6 +210,12 @@ static void vscript_tick(void)
             fprintf(stderr, "[rr-input] t=%llu touch %d %d %d\n", t, e->kind == 10, e->a, e->b);
             touch_finger(e->kind == 10 ? RR_TOUCH_DOWN : RR_TOUCH_UP, (uint64_t)(e->a / 100),
                          (float)e->a / 1000.0f, (float)e->b / 1000.0f);
+            continue;
+        case 12:
+        case 13:
+        case 14:
+            fprintf(stderr, "[rr-input] t=%llu window mouse %d %d %d\n", t, e->kind - 12, e->a, e->b);
+            script_mouse(e->kind - 12, e->a, e->b);
             continue;
         case 9:
             ev.type = RR_VEVT_CHAR; ev.key = e->a;
@@ -581,30 +592,96 @@ static void touch_key(int vk, int down)
     push_event(&ev);
 }
 
+/* ---- the port's options button and panel ------------------------------------------- */
+#define MOUSE_ID UINT64_MAX
+#define BUTTON_SHOW_MS 3000u
+static Uint64 v_mouse_ms;       /* when the real mouse was used last; 0 = never */
+static float v_button_alpha;    /* as last drawn */
+static int v_swallow_synthetic; /* the mouse copy of a touch that was for the options */
+static int v_wide = -1;         /* the widescreen setting the window was last shaped for */
+
+/* On a PC the button shows only while the mouse is in use. Clips are left alone. */
+static float options_alpha(void)
+{
+    if (v_fw < 640) {
+        return 0.0f;
+    }
+    if (touch_enabled()) {
+        return v_in_race ? 0.6f : 1.0f;
+    }
+    return v_mouse_ms && SDL_GetTicks() - v_mouse_ms < BUTTON_SHOW_MS ? 1.0f : 0.0f;
+}
+
+/* Returns 1 when the options used the press. */
+static int options_pointer(RrTouchKind kind, uint64_t id, float x, float y)
+{
+    int was_open = rr_options_is_open();
+    int used = rr_options_pointer(kind, id, x, y);
+    if (!was_open && rr_options_is_open()) {
+        rr_touch_release(touch_key); /* no race button stays pressed behind the panel */
+    }
+    return used;
+}
+
+/* Widescreen: a wider window on a PC, with the 4:3 lock off. A phone's window is the whole screen. */
+static void shape_window(void)
+{
+#ifndef __ANDROID__
+    int wide = rr_options_get(RR_OPT_WIDESCREEN);
+    int w;
+    int h;
+    float ratio;
+    if (wide == v_wide || getenv("RR_WINDOW_SIZE")) {
+        return;
+    }
+    if (v_wide < 0 && !wide) {
+        ratio = (float)v_w / (float)v_h;
+        SDL_SetWindowAspectRatio(v_window, ratio, ratio);
+        v_wide = wide;
+        return;
+    }
+    v_wide = wide;
+    ratio = wide ? 16.0f / 9.0f : (float)v_w / (float)v_h;
+    SDL_SetWindowAspectRatio(v_window, 0.0f, 0.0f);
+    if (!(SDL_GetWindowFlags(v_window) & (SDL_WINDOW_MAXIMIZED | SDL_WINDOW_FULLSCREEN))
+        && SDL_GetWindowSize(v_window, &w, &h)) {
+        SDL_SetWindowSize(v_window, (int)((float)h * ratio + 0.5f), h);
+    }
+    if (!wide) {
+        SDL_SetWindowAspectRatio(v_window, ratio, ratio);
+    }
+#endif
+}
+
 static void touch_finger(RrTouchKind kind, uint64_t finger, float x, float y)
 {
     v_touch_hidden = 0;
+    if (options_pointer(kind, finger, x, y)) {
+        return;
+    }
     if (v_in_race || kind == RR_TOUCH_UP) {
         rr_touch_event(kind, finger, x, y, touch_key);
     }
 }
 
-static void touch_draw(void)
+static void overlay_draw(void)
 {
     SDL_Rect safe;
     int w = 0;
     int h = 0;
     int left = 0;
     int right = 0;
-    if (!v_in_race || v_touch_hidden || !touch_enabled()) {
-        return;
-    }
     if (SDL_GetWindowSafeArea(v_window, &safe) && SDL_GetWindowSize(v_window, &w, &h) && w > 0) {
         left = safe.x * v_out_w / w;
         right = (w - safe.x - safe.w) * v_out_w / w;
     }
-    rr_touch_layout(v_out_w, v_out_h, left, right);
-    rr_touch_draw(v_renderer);
+    if (v_in_race && !v_touch_hidden && touch_enabled() && !rr_options_is_open()) {
+        rr_touch_layout(v_out_w, v_out_h, left, right);
+        rr_touch_draw(v_renderer);
+    }
+    v_button_alpha = options_alpha();
+    rr_options_layout(v_out_w, v_out_h, left, right, v_button_alpha);
+    rr_options_draw(v_renderer);
 }
 
 static void map_mouse_to_frame(double wx, double wy, int *ox, int *oy)
@@ -644,10 +721,58 @@ static void map_mouse_to_frame(double wx, double wy, int *ox, int *oy)
     *oy = (int)fy;
 }
 
+/* The options see the mouse first. Returns 1 when the event was for them. */
+static int options_mouse(const SDL_Event *e)
+{
+    int motion = e->type == SDL_EVENT_MOUSE_MOTION;
+    int down = e->type == SDL_EVENT_MOUSE_BUTTON_DOWN;
+    int synthetic;
+    int w = 1;
+    int h = 1;
+    float x;
+    float y;
+    if (e->type == SDL_EVENT_MOUSE_WHEEL) {
+        return rr_options_is_open();
+    }
+    if (!motion && !down && e->type != SDL_EVENT_MOUSE_BUTTON_UP) {
+        return 0;
+    }
+    synthetic = (motion ? e->motion.which : e->button.which) == SDL_TOUCH_MOUSEID;
+    SDL_GetWindowSize(v_window, &w, &h);
+    x = (motion ? e->motion.x : e->button.x) / (float)(w > 0 ? w : 1);
+    y = (motion ? e->motion.y : e->button.y) / (float)(h > 0 ? h : 1);
+    if (synthetic && touch_enabled()) { /* the finger event does the work */
+        if (down) {
+            v_swallow_synthetic = rr_options_hit(x, y);
+        }
+        return v_swallow_synthetic || rr_options_is_open();
+    }
+    v_mouse_ms = SDL_GetTicks();
+    if (!motion && e->button.button != SDL_BUTTON_LEFT) {
+        return rr_options_is_open();
+    }
+    return options_pointer(motion ? RR_TOUCH_MOVE : down ? RR_TOUCH_DOWN : RR_TOUCH_UP, MOUSE_ID, x, y);
+}
+
 static void sdl_handle_event(const SDL_Event *e)
 {
     RrVideoEvent ev;
     memset(&ev, 0, sizeof(ev));
+    if (options_mouse(e)) {
+        return;
+    }
+    if (rr_options_is_open()) {
+        /* Key releases still reach the game, so no key stays pressed. */
+        if (e->type == SDL_EVENT_KEY_DOWN) {
+            if (vk_from_scancode(e->key.scancode) == 0x1b && !e->key.repeat) {
+                rr_options_back();
+            }
+            return;
+        }
+        if (e->type == SDL_EVENT_TEXT_INPUT) {
+            return;
+        }
+    }
     if (touch_enabled() && v_in_race
         && ((e->type == SDL_EVENT_MOUSE_MOTION && e->motion.which == SDL_TOUCH_MOUSEID)
             || ((e->type == SDL_EVENT_MOUSE_BUTTON_DOWN || e->type == SDL_EVENT_MOUSE_BUTTON_UP)
@@ -669,6 +794,7 @@ static void sdl_handle_event(const SDL_Event *e)
         v_touch_hidden = 1;
         break;
     case SDL_EVENT_QUIT:
+        rr_options_close(); /* the game must run to handle it */
         ev.type = RR_VEVT_QUIT;
         push_event(&ev);
         break;
@@ -740,6 +866,29 @@ static void sdl_handle_event(const SDL_Event *e)
     }
 }
 
+static void script_mouse(int kind, int x, int y)
+{
+    SDL_Event e;
+    int w = 1;
+    int h = 1;
+    if (!v_window) {
+        return;
+    }
+    SDL_GetWindowSize(v_window, &w, &h);
+    memset(&e, 0, sizeof(e));
+    if (kind == 2) {
+        e.type = SDL_EVENT_MOUSE_MOTION;
+        e.motion.x = (float)(x * w) / 1000.0f;
+        e.motion.y = (float)(y * h) / 1000.0f;
+    } else {
+        e.type = kind == 0 ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP;
+        e.button.button = SDL_BUTTON_LEFT;
+        e.button.x = (float)(x * w) / 1000.0f;
+        e.button.y = (float)(y * h) / 1000.0f;
+    }
+    sdl_handle_event(&e);
+}
+
 void rr_video_pump(void)
 {
     SDL_Event e;
@@ -754,6 +903,11 @@ void rr_video_pump(void)
             continue;
         }
         sdl_handle_event(&e);
+    }
+    /* A menu may not draw again by itself. */
+    if (rr_options_take_dirty() || options_alpha() != v_button_alpha) {
+        shape_window();
+        rr_video_refresh();
     }
 }
 
@@ -794,9 +948,8 @@ static int sdl_create_window(void)
         return 0;
     }
 #ifndef __ANDROID__ /* text input would open the on-screen keyboard; see rr_video_text_input */
-    if (!getenv("RR_WINDOW_SIZE")) {
-        SDL_SetWindowAspectRatio(v_window, (float)v_w / (float)v_h, (float)v_w / (float)v_h);
-    }
+    v_wide = -1;
+    shape_window();
     SDL_StartTextInput(v_window);
 #endif
     return 1;
@@ -822,11 +975,6 @@ static int sdl_ensure_texture(void)
     v_texw = v_fw;
     v_texh = v_fh;
     SDL_SetTextureBlendMode(v_texture, SDL_BLENDMODE_NONE);
-#ifdef __ANDROID__
-    SDL_SetTextureScaleMode(v_texture, SDL_SCALEMODE_LINEAR); /* fills the height, see below */
-#else
-    SDL_SetTextureScaleMode(v_texture, SDL_SCALEMODE_NEAREST);
-#endif
     return 1;
 }
 
@@ -835,7 +983,18 @@ static void sdl_compute_destination(int ow, int oh)
     float sx = (float)ow / (float)v_fw;
     float sy = (float)oh / (float)v_fh;
     float s = sx < sy ? sx : sy;
-#ifndef __ANDROID__
+    if (rr_options_get(RR_OPT_WIDESCREEN)) { /* the same picture, stretched over everything */
+        SDL_SetTextureScaleMode(v_texture, SDL_SCALEMODE_LINEAR);
+        v_dst_x = 0.0f;
+        v_dst_y = 0.0f;
+        v_dst_w = (float)ow;
+        v_dst_h = (float)oh;
+        return;
+    }
+#ifdef __ANDROID__
+    SDL_SetTextureScaleMode(v_texture, SDL_SCALEMODE_LINEAR);
+#else
+    SDL_SetTextureScaleMode(v_texture, SDL_SCALEMODE_NEAREST);
     if (s >= 1.0f) {
         s = (float)(int)s; /* prefer whole-pixel upscaling when possible */
     }
@@ -875,7 +1034,7 @@ int rr_video_refresh(void)
     dst.w = v_dst_w;
     dst.h = v_dst_h;
     SDL_RenderTexture(v_renderer, v_texture, &src, &dst);
-    touch_draw();
+    overlay_draw();
     if (getenv("RR_RENDER_SHOT")) { /* test aid: what the player sees, controls included */
         SDL_Surface *shot = SDL_RenderReadPixels(v_renderer, NULL);
         if (shot) {
@@ -1036,6 +1195,7 @@ int rr_video_height(void)
 void rr_video_close(void)
 {
 #ifndef RR_HLE_NO_SDL
+    rr_options_forget_renderer();
     if (v_texture) {
         SDL_DestroyTexture(v_texture);
         v_texture = NULL;
@@ -1128,6 +1288,24 @@ void rr_video_set_in_race(int on)
     v_in_race = on;
 #else
     (void)on;
+#endif
+}
+
+int rr_video_options_open(void)
+{
+#ifndef RR_HLE_NO_SDL
+    return v_window && rr_options_is_open();
+#else
+    return 0;
+#endif
+}
+
+int rr_video_options_hold(void)
+{
+#ifndef RR_HLE_NO_SDL
+    return v_in_race && rr_video_options_open();
+#else
+    return 0;
 #endif
 }
 

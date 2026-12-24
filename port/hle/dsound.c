@@ -40,6 +40,10 @@
 #define DSCAPS_PRIMARYSTEREO 0x00000002u
 #define DSCAPS_PRIMARY16BIT 0x00000008u
 
+/* Where the game's music player (0x411d80) keeps its buffer. That function opens only
+ * Audio/Music/<name>.RRA or .WAV, and no other code creates a buffer there. */
+#define GAME_MUSIC_BUFFER 0x005a690cu
+
 typedef struct DsBuffer {
     unsigned used;
     unsigned primary;
@@ -440,6 +444,13 @@ static void ds_dev_create_buffer(Cpu *c)
                       "format %08x)", (unsigned)flags, (unsigned)bytes, (unsigned)fmt);
         }
         result = ds_buffer_new(0u, bytes, fmt ? g_mem + fmt : NULL, flags, &obj);
+        if (result == DS_OK && out == GAME_MUSIC_BUFFER) {
+            DsBuffer *b = ds_buffer_by_host(rd32(obj + 4u));
+            RrCoreVoice *v = b ? rr_core_voice(b->core) : NULL;
+            if (v) {
+                v->music = 1;
+            }
+        }
     }
     if (result == DS_OK) {
         wr32(out, obj);

@@ -4,6 +4,9 @@ Status, measurements and open issues: `port/docs/android/STATUS.md`. Asset plan:
 `port/docs/android/ASSETS.md`. Controls: `port/docs/android/CONTROLS.md`.
 The app is built and signed by `.github/workflows/android-release.yml` and runs on a real phone.
 Notes below that call it unbuilt are older; `port/docs/STATUS.md` is current.
+The workflow sets `RR_VERSION_NAME` (tag or the "version" box) and `RR_VERSION_CODE` (run number), which
+`app/build.gradle` reads. The first import offers the game alone or with the clips; the choice is the
+preference `no_videos`, and `AssetImporter.importTree` then leaves out `VIDEO`.
 
 ## Layout
 

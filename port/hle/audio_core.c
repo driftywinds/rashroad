@@ -46,6 +46,14 @@ double rr_core_gain(int32_t db100)
     return pow(10.0, (double)db100 / 2000.0);
 }
 
+static double g_music_gain = 1.0;
+static double g_sounds_gain = 1.0;
+void rr_core_set_gains(double music, double sounds)
+{
+    g_music_gain = music;
+    g_sounds_gain = sounds;
+}
+
 void rr_core_reset(void)
 {
     memset(g_voices, 0, sizeof(g_voices));
@@ -282,6 +290,7 @@ static int voice_frame(RrCoreVoice *v, double *left, double *right)
     uint32_t fraction;
     double frac;
     double l0, r0, l1, r1;
+    double gain;
     int last;
     if (!v || !v->playing || v->paused) {
         return 0;
@@ -314,8 +323,9 @@ static int voice_frame(RrCoreVoice *v, double *left, double *right)
         l1 = sample_at(v, next, 0);
         r1 = sample_at(v, next, 1);
     }
-    *left += (l0 + (l1 - l0) * frac) * v->left_gain;
-    *right += (r0 + (r1 - r0) * frac) * v->right_gain;
+    gain = v->music ? g_music_gain : g_sounds_gain;
+    *left += (l0 + (l1 - l0) * frac) * v->left_gain * gain;
+    *right += (r0 + (r1 - r0) * frac) * v->right_gain * gain;
     return 1;
 }
 

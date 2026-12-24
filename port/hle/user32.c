@@ -900,6 +900,8 @@ static void pump_platform(Cpu *c)
         hle_log("window closed but the game did not leave within 5 s: exiting");
         _Exit(0);
     }
+    rr_video_pump();
+    hle_options_hold();
     while (rr_video_poll_event(&ev)) {
         uint32_t target;
         if (ev.type == RR_VEVT_QUIT) {

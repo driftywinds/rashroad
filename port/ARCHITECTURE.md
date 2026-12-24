@@ -14,7 +14,7 @@ Targets, in order: Windows x64 (development), Android arm64-v8a.
     port/generated/  translator output, never hand-edited
     port/runtime/    guest CPU state, memory, dispatch, threads, PE image loader (C11)
     port/hle/        one file per DLL: kernel32.c, user32.c, gdi32.c, ddraw.c, dsound.c, winmm.c, ...
-    port/platform/   SDL3 window, audio, input, file paths; video decoding
+    port/platform/   SDL3 window, audio, input, file paths; touch controls; the port's options panel
     port/android/    Gradle project
     port/tests/      differential and unit tests
     port/docs/       reports

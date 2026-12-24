@@ -49,7 +49,9 @@ uint64_t os_mono_ns(void)
     if (f.QuadPart == 0) {
         return 0;
     }
-    return (uint64_t)t.QuadPart * 1000000000ull / (uint64_t)f.QuadPart;
+    /* Seconds and rest apart: ticks * 1e9 overflows 64 bits every 31 minutes at 10 MHz. */
+    return (uint64_t)(t.QuadPart / f.QuadPart) * 1000000000ull
+         + (uint64_t)(t.QuadPart % f.QuadPart) * 1000000000ull / (uint64_t)f.QuadPart;
 }
 
 uint64_t os_wall_filetime(void)

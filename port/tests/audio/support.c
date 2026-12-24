@@ -426,6 +426,7 @@ uint8_t *hle_file_read_all(const char *guest_utf8, size_t *len_out)
 }
 
 /* No clip plays in these tests (hle/video_mci.c). */
+void rr_movie_set_gain(double gain) { (void)gain; }
 void rr_movie_mix(int16_t *out, unsigned frames, uint32_t rate)
 {
     (void)out;

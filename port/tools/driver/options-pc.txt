@@ -1,0 +1,13 @@
+# options panel by mouse: default PC window
+6000 key down 32
+6100 key up 32
+0 text Electronic Arts
+800 key down 32
+900 key up 32
+10000 window move 225 90
+12000 window down 225 90
+12100 window up 225 90
+15000 window down 500 380
+15100 window up 500 380
+18000 window down 640 750
+18100 window up 640 750

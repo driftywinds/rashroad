@@ -33,6 +33,21 @@ int rr_audio_hle_render(void *user, int16_t *out, unsigned frames, uint32_t rate
     return 1;
 }
 
+/* Squared, because the ear hears loudness roughly that way: the middle sounds like half. */
+static double slider_gain(int percent)
+{
+    double x = (double)percent / 100.0;
+    return x * x;
+}
+
+void rr_audio_set_volumes(int master, int music, int sounds)
+{
+    double all = slider_gain(master);
+    rr_core_set_gains(all * slider_gain(music), all * slider_gain(sounds));
+    rr_midi_set_gain(all * slider_gain(music));
+    rr_movie_set_gain(all * slider_gain(sounds));
+}
+
 int rr_audio_init(void)
 {
     const char *wav_path;

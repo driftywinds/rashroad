@@ -23,7 +23,16 @@ see `port/third_party/SDL3-VERSIONS.md` and `port/build.ps1` for what is expecte
 ## Android release
 1. Encode the key. PowerShell: `[Convert]::ToBase64String([IO.File]::ReadAllBytes("release.keystore")) | Set-Clipboard`
 2. Add repository secrets `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`.
-3. Push a tag: `git tag v0.1.0`, `git push origin v0.1.0`. The signed APK appears under Releases.
+3. Give the version number in one of two ways. Both publish the signed APK under Releases as `v1.2.3`:
+   - push a tag: `git tag v1.2.3`, `git push origin v1.2.3`
+   - Actions tab > Android release > Run workflow, and type `1.2.3`. Untick "publish" to get only the
+     APK as a build artifact; that also works without the secrets and then makes a debug APK.
 
-To try the build without secrets, run the workflow by hand from the Actions tab; it makes a debug APK.
-On first start the app asks for the folder holding your game files and copies them in.
+The app shows the same version number. Its version code is the workflow's run number, so each build
+installs over the one before.
+
+## The app
+On first start it asks for the folder holding your game files and copies them in: the game only (about
+180 MB) or with the video clips (about 480 MB). The round button with three sliders opens the options:
+widescreen (the same picture stretched over the whole screen) and volume (master, music, game sounds).
+Drag the button to move it. On a PC it shows while the mouse moves.

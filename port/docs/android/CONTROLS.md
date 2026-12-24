@@ -3,6 +3,7 @@
 Touch controls (`platform/touch.c`) and the gamepad are implemented. The game's own Configure Input screen names the
 actions: W accelerate, S brake, A/D turn, Left/Right lean, Shift nitro, Up swing, Down kick, Space backhand,
 F dismount. Pad: RT/LT gas/brake, left stick turn, LB/RB lean, A nitro, X swing, B kick, Y backhand, R3 dismount.
+The round options button (`platform/options.c`) starts beside DISMOUNT and can be dragged elsewhere.
 Where the older table and layout below disagree, these names are right.
 
 Static evidence: `re/binary/RoadRash95.exe/decomp|disasm` and byte tables read read-only from

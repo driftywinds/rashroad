@@ -1,0 +1,32 @@
+# options panel by touch: RR_TOUCH=1 RR_WINDOW_SIZE=1600x720
+6000 key down 32
+6100 key up 32
+0 text Electronic Arts
+800 key down 32
+900 key up 32
+3000 touch down 135 90
+3100 touch up 135 90
+5000 touch down 500 380
+5100 touch up 500 380
+7000 touch down 640 750
+7100 touch up 640 750
+9000 mouse move 60 431
+9500 mouse down 0
+9650 mouse up 0
+11500 mouse move 40 431
+12000 mouse down 0
+12150 mouse up 0
+14000 mouse move 40 431
+14500 mouse down 0
+14650 mouse up 0
+23000 touch down 919 800
+27000 touch down 135 90
+27100 touch up 135 90
+33000 touch down 500 380
+33100 touch up 500 380
+35000 touch down 50 500
+35100 touch up 50 500
+37000 window down 135 90
+37200 window move 200 300
+37400 window move 250 500
+37600 window up 250 500

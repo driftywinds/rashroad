@@ -34,6 +34,8 @@ static inline void hle_ret(Cpu*c,uint32_t ofs_or_value,unsigned nargs){
 void hle_wait_begin(void); void hle_wait_end(void);
 uint32_t hle_callback(Cpu*c,uint32_t guest_fn,int argc,const uint32_t *argv);
 uint64_t hle_mono_ns(void); uint32_t hle_mono_ms(void); uint32_t hle_now_ms(void);
+void hle_clock_freeze(int on); /* the clock above stands still, then goes on where it stopped */
+void hle_options_hold(void);   /* options_hold.c: in a race, returns when the port's options panel is closed */
 void hle_sleep_blocking(uint32_t ms);
 /* Value handles are numeric opaque indices, never dereferenced by guest. Owners manage
  * native lifetimes in host tables; value 0 means allocation failure. */

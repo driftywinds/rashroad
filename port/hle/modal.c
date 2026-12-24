@@ -99,6 +99,8 @@ static int next_input(In *in, int typing)
 {
     RrVideoEvent ev;
     memset(in, 0, sizeof(*in));
+    rr_video_pump();
+    hle_options_hold();
     while (rr_video_poll_event(&ev)) {
         in->x = ev.x;
         in->y = ev.y;

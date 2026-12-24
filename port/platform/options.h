@@ -1,0 +1,36 @@
+/* The port's own options: a small floating button and the panel it opens. Both are drawn over the
+ * finished picture; the game does not know about them. Settings are kept in the save folder.
+ * To add an option: add a value to RrOption and a row to g_rows in options.c. */
+#ifndef RR_PLATFORM_OPTIONS_H
+#define RR_PLATFORM_OPTIONS_H
+#include <stdint.h>
+#include "touch.h"
+struct SDL_Renderer;
+
+typedef enum {
+    RR_OPT_WIDESCREEN,
+    RR_OPT_VOLUME, /* opens the page with the three below */
+    RR_OPT_MASTER,
+    RR_OPT_MUSIC,
+    RR_OPT_SOUNDS,
+    RR_OPT_COUNT
+} RrOption;
+
+int rr_options_get(RrOption option);
+/* w, h: window size in pixels; left, right: unusable borders (camera cut-outs);
+ * alpha: how visible the button is, 0 = hidden and not clickable. */
+void rr_options_layout(int w, int h, int left, int right, float alpha);
+void rr_options_draw(struct SDL_Renderer *renderer);
+/* A finger or the mouse, in window coordinates from 0 to 1. Returns 1 when it was for the options. */
+int rr_options_pointer(RrTouchKind kind, uint64_t id, float x, float y);
+/* 1 when a press at this place would be for the options. */
+int rr_options_hit(float x, float y);
+int rr_options_is_open(void);
+void rr_options_close(void);
+/* Esc or Back: from a page to the first one, from there to the game. */
+void rr_options_back(void);
+/* 1 once after anything that changes the drawing. */
+int rr_options_take_dirty(void);
+/* The renderer is going away. */
+void rr_options_forget_renderer(void);
+#endif

@@ -57,6 +57,11 @@ static RrMidiStream g_streams[RR_MIDI_MAX_STREAMS];
 static uint8_t *g_bank;
 static size_t g_bank_len;
 static uint32_t g_gain_left = 65535u;
+static double g_player_gain = 1.0;
+void rr_midi_set_gain(double gain)
+{
+    g_player_gain = gain;
+}
 static uint32_t g_gain_right = 65535u;
 
 static RrMidiStream *midi_from_handle(uint32_t handle)
@@ -304,8 +309,8 @@ static void midi_apply_event(RrMidiStream *s)
 static void midi_synth_add(RrMidiStream *s, int16_t *dst, unsigned frames)
 {
     int16_t tmp[2048];
-    double gl = (double)g_gain_left / 65535.0;
-    double gr = (double)g_gain_right / 65535.0;
+    double gl = (double)g_gain_left / 65535.0 * g_player_gain;
+    double gr = (double)g_gain_right / 65535.0 * g_player_gain;
     while (frames) {
         unsigned n = frames > 1024u ? 1024u : frames;
         unsigned i;

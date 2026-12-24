@@ -16,6 +16,9 @@ int rr_audio_is_open(void);
 /* Android lifecycle: while suspended pump/render_frames do nothing and no MOM_DONE runs.
  * The headless WAV clock is shifted by the paused interval so capture does not catch up. */
 void rr_audio_set_suspended(int suspended);
+/* The port's volume sliders, 0..100 each. 100 leaves the game's own mix unchanged. Clips count as
+ * game sounds. */
+void rr_audio_set_volumes(int master, int music, int sounds);
 /* Deterministic frame render for headless WAV mode (used by offline tools/tests). */
 int rr_audio_render_frames(unsigned frames);
 /* The RrAudioRender callback handed to platform/audio*. */

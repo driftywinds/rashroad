@@ -68,6 +68,11 @@ int rr_video_can_prompt(void);
 void rr_video_text_input(int on);
 /* user32.c: a race is running (touches drive the on-screen controls) or not (touches click). */
 void rr_video_set_in_race(int on);
+/* The port's options panel (options.h) is on the screen; it takes all keys, clicks and touches. */
+int rr_video_options_open(void);
+/* It is open during a race, so the game has to stand still. In menus the game goes on behind the
+ * panel, which lets the player hear the volume change. */
+int rr_video_options_hold(void);
 #ifdef __cplusplus
 }
 #endif

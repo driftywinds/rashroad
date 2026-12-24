@@ -7,4 +7,6 @@
 int rr_movie_tick(void);
 /* Adds the clip's sound to `out` (stereo). */
 void rr_movie_mix(int16_t *out, unsigned frames, uint32_t rate);
+/* The player's game sounds slider, 0..1. */
+void rr_movie_set_gain(double gain);
 #endif
