@@ -11,14 +11,19 @@
 
 #define OFN_FILE       0x1cu
 #define OFN_MAXFILE    0x20u
-#define OFN_FLAGS      0x34u
 #define OFN_FILEOFFSET 0x38u
 #define OFN_FILEEXT    0x3au
 #define OFN_DEFEXT     0x3cu
-#define OFN_OVERWRITEPROMPT 0x2u
+
+/* The running game's level (0 = first) and cash, and where 0x43f7c0 puts them in a save file. */
+#define GAME_LEVEL     0x006041a2u
+#define GAME_CASH      0x006041a8u
+#define RRS_MAGIC_AT   4
+#define RRS_LEVEL_AT   10
+#define RRS_CASH_AT    16
 
 typedef struct {
-    char names[RR_SAVE_LIST_MAX][RR_SAVE_NAME_MAX];
+    RrSaveEntry names[RR_SAVE_LIST_MAX];
     int count;
 } SaveList;
 
@@ -40,15 +45,43 @@ static int list_find(const SaveList *l, const char *name)
 {
     int i;
     for (i = 0; i < l->count; i++) {
-        if (same_name(l->names[i], name)) {
+        if (same_name(l->names[i].name, name)) {
             return i;
         }
     }
     return -1;
 }
 
+static void describe(char *out, size_t cap, unsigned level, uint32_t cash)
+{
+    snprintf(out, cap, "Level %u, $%u", level + 1u, (unsigned)cash);
+}
+
+/* Level and cash of a save file, so the player sees which game it holds. */
+static void describe_file(const char *dir, const char *file, char *out, size_t cap)
+{
+    char path[4200];
+    uint8_t b[20];
+    FILE *f;
+    size_t n;
+    out[0] = 0;
+    snprintf(path, sizeof path, "%s/%s", dir, file);
+    f = fopen(path, "rb");
+    if (!f) {
+        return;
+    }
+    n = fread(b, 1, sizeof b, f);
+    fclose(f);
+    if (n == sizeof b && memcmp(b + RRS_MAGIC_AT, "\xad\xde\xfe\xca", 4) == 0) {
+        const uint8_t *c = b + RRS_CASH_AT;
+        describe(out, cap, b[RRS_LEVEL_AT],
+                 c[0] | (uint32_t)c[1] << 8 | (uint32_t)c[2] << 16 | (uint32_t)c[3] << 24);
+    }
+}
+
 static void list_add_dir(SaveList *l, const char *dir, const char *ext)
 {
+    char info[40];
     char name[512];
     int isdir = 0;
     OsDir *d = os_dir_open(dir);
@@ -60,9 +93,16 @@ static void list_add_dir(SaveList *l, const char *dir, const char *ext)
         if (isdir || !dot || !same_name(dot + 1, ext)) {
             continue;
         }
+        {
+            char file[sizeof name];
+            snprintf(file, sizeof file, "%s", name);
+            describe_file(dir, file, info, sizeof info);
+        }
         *dot = 0;
         if (name[0] && strlen(name) < RR_SAVE_NAME_MAX && list_find(l, name) < 0) {
-            snprintf(l->names[l->count++], RR_SAVE_NAME_MAX, "%s", name);
+            snprintf(l->names[l->count].name, RR_SAVE_NAME_MAX, "%s", name);
+            snprintf(l->names[l->count].info, sizeof l->names[0].info, "%s", info);
+            l->count++;
         }
     }
     os_dir_close(d);
@@ -70,7 +110,7 @@ static void list_add_dir(SaveList *l, const char *dir, const char *ext)
 
 static int by_name(const void *a, const void *b)
 {
-    return strcmp((const char *)a, (const char *)b);
+    return strcmp(((const RrSaveEntry *)a)->name, ((const RrSaveEntry *)b)->name);
 }
 
 static void guest_text(uint32_t addr, char *out, size_t cap)
@@ -112,16 +152,25 @@ static void initial_name(const SaveList *l, uint32_t file, char name[RR_SAVE_NAM
     }
 }
 
-/* 1 when the player confirmed a name that may be used. */
-static int choose(int save, SaveList *l, uint32_t flags, char name[RR_SAVE_NAME_MAX])
+/* 1 when the player confirmed a name that may be used. The game asks "save before continuing?" on the way
+ * to loading, so a save list can appear when the player expects the load list. The two must look
+ * different, and replacing a save must not happen by simply confirming everything. */
+static int choose(int save, const SaveList *l, char name[RR_SAVE_NAME_MAX])
 {
-    while (rr_modal_pick(save, save ? "Save Game" : "Load Game", l->names, l->count, name)) {
-        char ask[128];
-        if (!save || !(flags & OFN_OVERWRITEPROMPT) || list_find(l, name) < 0) {
+    char now[40];
+    char note[96];
+    describe(now, sizeof now, rd8(GAME_LEVEL), rd32(GAME_CASH));
+    snprintf(note, sizeof note, "Stores the game you are playing now: %s", now);
+    while (rr_modal_pick(save, save ? "SAVE the current game" : "LOAD a saved game",
+                         save ? note : "Pick the game you want to continue", l->names, l->count, name)) {
+        char ask[256];
+        int old = list_find(l, name);
+        if (!save || old < 0) {
             return 1;
         }
-        snprintf(ask, sizeof ask, "\"%s\" already exists.\nDo you want to replace it?", name);
-        if (rr_modal_message("Save Game", ask, 0x34u) == 6) {
+        snprintf(ask, sizeof ask, "Replace \"%s\" (%s)\nwith the game you are playing now (%s)?\n\n"
+                 "The progress in \"%s\" will be lost.", l->names[old].name, l->names[old].info, now, l->names[old].name);
+        if (rr_modal_message("Replace a saved game?", ask, 0x134u) == 6) { /* Yes/No, No preselected */
             return 1;
         }
     }
@@ -151,7 +200,7 @@ static void file_dialog(Cpu *c, int save)
     list_add_dir(&list, hle_game_dir(), ext);
     qsort(list.names, (size_t)list.count, sizeof list.names[0], by_name);
     initial_name(&list, file, name);
-    if (!choose(save, &list, rd32(ofn + OFN_FLAGS), name)) {
+    if (!choose(save, &list, name)) {
         hle_ret(c, 0, 1);
         return;
     }

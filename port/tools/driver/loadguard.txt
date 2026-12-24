@@ -1,0 +1,44 @@
+# Load Game during a Big Game, confirming everything with Enter: an existing save must survive
+6000 key down 32
+6100 key up 32
+0 text Electronic Arts
+800 key down 32
+900 key up 32
+5000 mouse move 260 431
+5500 mouse down 0
+5650 mouse up 0
+7500 mouse move 260 431
+8000 mouse down 0
+8150 mouse up 0
+10000 mouse move 40 431
+10500 mouse down 0
+10650 mouse up 0
+12500 mouse move 40 431
+13000 mouse down 0
+13150 mouse up 0
+15000 mouse move 420 431
+15500 mouse down 0
+15650 mouse up 0
+17500 mouse move 60 127
+18000 mouse down 0
+18150 mouse up 0
+20000 key down 13
+20120 key up 13
+22000 key down 38
+22100 key up 38
+24000 key down 13
+24100 key up 13
+26000 key down 13
+26100 key up 13
+28000 key down 27
+28100 key up 27
+30000 key down 40
+30100 key up 40
+31000 key down 38
+31100 key up 38
+33000 key down 13
+33100 key up 13
+35000 mouse move 60 407
+35500 mouse down 0
+35650 mouse up 0
+38000 poke 6041a8 0

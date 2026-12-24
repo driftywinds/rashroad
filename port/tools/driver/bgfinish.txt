@@ -1,0 +1,60 @@
+# Big Game race with the first save in the list, ridden by the game itself (poke), to the prize money: 430 s
+6000 key down 32
+6100 key up 32
+0 text Electronic Arts
+800 key down 32
+900 key up 32
+5000 mouse move 480 431
+5500 mouse down 0
+5650 mouse up 0
+7500 mouse move 60 127
+8000 mouse down 0
+8150 mouse up 0
+10000 key down 13
+10120 key up 13
+12500 mouse move 60 407
+13000 mouse down 0
+13150 mouse up 0
+15500 mouse move 103 463
+16000 mouse down 0
+16150 mouse up 0
+18000 mouse move 40 431
+18500 mouse down 0
+18650 mouse up 0
+20500 mouse move 40 431
+21000 mouse down 0
+21150 mouse up 0
+24000 poke 5a292f 1
+290000 mouse move 320 240
+290500 mouse down 0
+290650 mouse up 0
+300000 mouse move 320 240
+300500 mouse down 0
+300650 mouse up 0
+310000 mouse move 320 240
+310500 mouse down 0
+310650 mouse up 0
+320000 mouse move 320 240
+320500 mouse down 0
+320650 mouse up 0
+330000 mouse move 320 240
+330500 mouse down 0
+330650 mouse up 0
+340000 mouse move 320 240
+340500 mouse down 0
+340650 mouse up 0
+350000 mouse move 320 240
+350500 mouse down 0
+350650 mouse up 0
+360000 mouse move 320 240
+360500 mouse down 0
+360650 mouse up 0
+370000 mouse move 320 240
+370500 mouse down 0
+370650 mouse up 0
+380000 mouse move 320 240
+380500 mouse down 0
+380650 mouse up 0
+390000 mouse move 320 240
+390500 mouse down 0
+390650 mouse up 0

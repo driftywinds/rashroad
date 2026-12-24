@@ -8,13 +8,18 @@
 #define RR_SAVE_NAME_MAX 32
 #define RR_SAVE_LIST_MAX 64
 
+typedef struct {
+    char name[RR_SAVE_NAME_MAX];
+    char info[40]; /* shown beside the name */
+} RrSaveEntry;
+
 /* type: Win32 MB_* value. Returns the Win32 id of the chosen button. */
 int rr_modal_message(const char *title, const char *text, unsigned type);
 /* The button Windows would preselect; used when nobody can answer. */
 int rr_modal_default_button(unsigned type);
-/* Pick one of names[] or, when save is set, type a name. name is the initial text and the
- * result, without extension. Returns 1 when confirmed, 0 when cancelled. */
-int rr_modal_pick(int save, const char *title, char names[][RR_SAVE_NAME_MAX], int count,
+/* Pick one of entries[] or, when save is set, type a name. note is a line below the title. name is
+ * the initial text and the result, without extension. Returns 1 when confirmed, 0 when cancelled. */
+int rr_modal_pick(int save, const char *title, const char *note, const RrSaveEntry *entries, int count,
                   char name[RR_SAVE_NAME_MAX]);
 /* user32.c: 1 when a modal can be shown and answered from the calling thread. */
 int rr_modal_available(void);

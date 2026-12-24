@@ -1,4 +1,4 @@
-# Status (2026-12-24, v1.0.0)
+# Status (2026-12-24, v1.0.1)
 
 "Checked" means seen in a scripted run or a test on Windows x64. Older notes in `docs/hle/` describe
 earlier states; where they disagree, this file is current.
@@ -6,7 +6,7 @@ earlier states; where they disagree, this file is current.
 ## Checked
 - Menus, character select, town, bike shop screens, club, Restroom, Graphics and Sound options.
 - Thrash Mode: all five tracks load and race; crash, police, jail and the next race.
-- Big Game Mode: character select, bulletin board, race start.
+- Big Game Mode: character select, bulletin board, a won race with its prize money; saving over a save and loading it after a restart.
 - Save Game As, Load Game (including a save made by the original game) and the
   "save before leaving?" question, through the port's own dialogs (`hle/modal.c`, `hle/comdlg32.c`).
 - Music and sound effects in captured output. Nobody has judged the sound by ear.
@@ -27,7 +27,7 @@ earlier states; where they disagree, this file is current.
   PC uptime. The jump is certain; that it caused this freeze is not proven. Android never had it.
 - On a phone: the options panel, and the "game only / with video clips" choice at the first import.
 - Clips on a phone, including "Add the video clips?" for game files imported earlier; skipping with a gamepad.
-- Buying a bike; finishing a Big Game race; Mano-a-Mano beyond its first menu (network play).
+- Buying a bike; Mano-a-Mano beyond its first menu (network play).
 - The gamepad and touch paths of the port's own dialogs.
 - Closing the window during a race since the message queue change.
 
@@ -52,6 +52,12 @@ MIDI plus the DirectSound buffer the game's music player (0x411d80, opens only `
 ## Saves
 `.RRS` files and `registry.dat` go to `ROADRASH_PREFS`, default `<game folder>/../rr_save`.
 The game folder is only read.
+A save holds level and cash at bytes 10 and 16 (`re/docs/formats/RRS.md`); the lists in `hle/comdlg32.c` show them.
+Choosing Load Game during a Big Game makes the game ask "save before continuing?" first (0x45b700, Yes preselected,
+as in the original), which opens the save list before the load list. Both looked alike in v1.0.0, so a player could
+replace the wanted save with the new game. Now each list says what it does, and replacing asks again with No preselected.
+On Android uninstalling removes the saves; Android 10 and later offer to keep them (`hasFragileUserData`).
+Updating over an installed version keeps them.
 
 ## Scripted runs
 `tools/driver/shot.sh <name> <seconds> <interval-ms> <cols> <rows>` runs `tools/driver/<name>.txt`

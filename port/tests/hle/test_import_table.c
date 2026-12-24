@@ -47,7 +47,7 @@ const TestImportEntry *rr_import_table(size_t *n)
 
 /* comdlg32.c: nobody can answer a dialog here */
 int rr_modal_available(void) { return 0; }
-int rr_modal_pick(int save, const char *title, char names[][32], int count, char name[32])
+int rr_modal_pick(int save, const char *title, const char *note, const void *entries, int count, char name[32])
 {
     (void)save; (void)title; (void)names; (void)count; (void)name;
     return 0;

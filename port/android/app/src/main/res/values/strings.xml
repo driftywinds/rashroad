@@ -1,9 +1,9 @@
 <resources>
     <string name="app_name">Road Rash</string>
     <string name="import_title">Game files needed</string>
-    <string name="import_message">Road Rash for Android reads its data from app-private storage. Choose the folder that contains RoadRash95.exe, DATA, AUDIO, IMAGES and TEXT. The files are copied into the app. The video clips (intro, race start, wins, wrecks and busts) are optional; everything else works without them.</string>
-    <string name="import_game_only">Game only, about 180 MB</string>
-    <string name="import_with_videos">Game and video clips, about 480 MB</string>
+    <string name="import_message">What do you want to copy into the app? Next, choose your Road Rash folder (the one with RoadRash95.exe).</string>
+    <string name="import_game_only">Game only\n180 MB</string>
+    <string name="import_with_videos">Game + video clips\n480 MB</string>
     <string name="import_choose">Choose folder</string>
     <string name="videos_title">Add the video clips?</string>
     <string name="videos_message">The app can now play the game\'s video clips (intro, race start, wins, wrecks and busts). Choose your Road Rash folder once more to copy them, about 300 MB. Files that are already there are kept.</string>

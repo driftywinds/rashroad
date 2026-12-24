@@ -5,8 +5,10 @@ import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
 import android.util.Log;
-import android.widget.RadioButton;
-import android.widget.RadioGroup;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
 import android.widget.Toast;
 
 import org.libsdl.app.SDLActivity;
@@ -67,7 +69,7 @@ public class RoadRashActivity extends SDLActivity {
         if (!text.contains("[rr-crash]") && !text.contains("[rr] fatal:")) {
             return;
         }
-        new AlertDialog.Builder(this)
+        dialog()
             .setTitle(R.string.crash_title)
             .setMessage(R.string.crash_message)
             .setPositiveButton(R.string.crash_share, (dialog, which) -> {
@@ -99,31 +101,53 @@ public class RoadRashActivity extends SDLActivity {
         if (problem != null) {
             message = getString(R.string.import_failed, problem) + "\n\n" + message;
         }
-        // The clips are the larger part of the import and the game runs without them.
-        final RadioGroup choice = new RadioGroup(this);
-        final RadioButton gameOnly = new RadioButton(this);
-        final RadioButton withVideos = new RadioButton(this);
+        // One tap decides and opens the folder picker. Everything scrolls, for very small screens.
+        final AlertDialog.Builder builder = dialog();
+        final android.content.Context context = builder.getContext();
+        final float dp = getResources().getDisplayMetrics().density;
+        final LinearLayout column = new LinearLayout(context);
+        column.setOrientation(LinearLayout.VERTICAL);
+        column.setPadding((int) (24 * dp), (int) (8 * dp), (int) (24 * dp), 0);
+        final TextView text = new TextView(context);
+        text.setText(message);
+        text.setTextSize(15);
+        column.addView(text);
+        final Button gameOnly = new Button(context);
+        final Button withVideos = new Button(context);
         gameOnly.setText(R.string.import_game_only);
         withVideos.setText(R.string.import_with_videos);
-        gameOnly.setId(android.R.id.button1);
-        withVideos.setId(android.R.id.button2);
-        choice.addView(gameOnly);
-        choice.addView(withVideos);
-        choice.check(getPreferences(MODE_PRIVATE).getBoolean(PREF_NO_VIDEOS, true)
-                ? gameOnly.getId() : withVideos.getId());
-        int side = (int) (20 * getResources().getDisplayMetrics().density);
-        choice.setPadding(side, side / 2, side, 0);
-        new AlertDialog.Builder(this)
+        final LinearLayout row = new LinearLayout(context);
+        for (Button b : new Button[] { gameOnly, withVideos }) {
+            b.setAllCaps(false);
+            b.setTextSize(16);
+            b.setMinHeight((int) (64 * dp));
+            row.addView(b, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1));
+        }
+        LinearLayout.LayoutParams below = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        below.topMargin = (int) (12 * dp);
+        column.addView(row, below);
+        final ScrollView scroll = new ScrollView(context);
+        scroll.addView(column);
+        final AlertDialog shown = builder
             .setTitle(R.string.import_title)
-            .setMessage(message)
-            .setView(choice)
+            .setView(scroll)
             .setCancelable(false)
-            .setPositiveButton(R.string.import_choose, (dialog, which) -> {
-                setVideosDeclined(choice.getCheckedRadioButtonId() == gameOnly.getId());
-                pickFolder();
-            })
             .setNegativeButton(R.string.import_quit, (dialog, which) -> finish())
             .show();
+        gameOnly.setOnClickListener(v -> startImport(shown, false));
+        withVideos.setOnClickListener(v -> startImport(shown, true));
+    }
+
+    private void startImport(AlertDialog dialog, boolean withVideos) {
+        closeQuietly(dialog);
+        setVideosDeclined(!withVideos);
+        pickFolder();
+    }
+
+    /** The app's own theme gives dialogs the look of Android 2; this is the system's current one. */
+    private AlertDialog.Builder dialog() {
+        return new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert);
     }
 
     /** For game files imported without the clips. The game also runs without them. */
@@ -132,7 +156,7 @@ public class RoadRashActivity extends SDLActivity {
         if (problem != null) {
             message = getString(R.string.import_failed, problem) + "\n\n" + message;
         }
-        new AlertDialog.Builder(this)
+        dialog()
             .setTitle(R.string.videos_title)
             .setMessage(message)
             .setCancelable(false)
@@ -196,7 +220,7 @@ public class RoadRashActivity extends SDLActivity {
         final android.content.Context appContext = getApplicationContext();
         final boolean withVideos = !videosDeclined();
         sImportRunning = true;
-        final AlertDialog progress = new AlertDialog.Builder(this)
+        final AlertDialog progress = dialog()
             .setTitle(R.string.app_name)
             .setMessage(withVideos ? R.string.import_running_videos : R.string.import_running)
             .setCancelable(false)

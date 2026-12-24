@@ -17,6 +17,7 @@
 
 #define DT_CENTER_LINE 0x00000825u /* CENTER | VCENTER | SINGLELINE | NOPREFIX */
 #define DT_LEFT_LINE   0x00000824u /* VCENTER | SINGLELINE | NOPREFIX */
+#define DT_RIGHT_LINE  0x00000826u /* RIGHT | VCENTER | SINGLELINE | NOPREFIX */
 #define DT_BODY        0x00000810u /* WORDBREAK | NOPREFIX */
 #define DT_MEASURE     0x00000c10u /* WORDBREAK | NOPREFIX | CALCRECT */
 
@@ -329,7 +330,8 @@ int rr_modal_message(const char *title, const char *text, unsigned type)
 typedef struct {
     int save;
     const char *title;
-    char (*names)[RR_SAVE_NAME_MAX];
+    const char *note;
+    const RrSaveEntry *entries;
     int count;
     int sel;    /* selected row, -1 = none */
     int top;    /* first visible row */
@@ -344,14 +346,14 @@ static void picker_layout(Picker *k)
 {
     int sw = (int)gdi_screen_width();
     int sh = (int)gdi_screen_height();
-    int h = 46 + ROWS * ROW_H + (k->save ? 44 : 8) + BUTTON_H + 26;
+    int h = 68 + ROWS * ROW_H + (k->save ? 44 : 8) + BUTTON_H + 26;
     k->p.l = (sw - 440) / 2;
     k->p.r = k->p.l + 440;
     k->p.t = (sh - h) / 2;
     k->p.b = k->p.t + h;
     k->rows.l = k->p.l + 16;
     k->rows.r = k->p.r - 16;
-    k->rows.t = k->p.t + 44;
+    k->rows.t = k->p.t + 66;
     k->rows.b = k->rows.t + ROWS * ROW_H;
     k->field.l = k->rows.l;
     k->field.r = k->rows.r;
@@ -363,7 +365,9 @@ static void picker_layout(Picker *k)
 static void picker_draw(const Picker *k)
 {
     int i;
+    Box note = { k->rows.l, k->p.t + 36, k->rows.r, k->p.t + 60 };
     panel(&k->p, k->title);
+    text_in(&note, k->note, COL_TEXT, DT_LEFT_LINE);
     fill(&k->rows, COL_FIELD);
     if (k->count == 0) {
         text_in(&k->rows, "No saved games", COL_DIM, DT_CENTER_LINE);
@@ -371,7 +375,8 @@ static void picker_draw(const Picker *k)
     for (i = 0; i < ROWS && k->top + i < k->count; i++) {
         int row = k->top + i;
         Box b = { k->rows.l + 10, k->rows.t + i * ROW_H, k->rows.r - 10, k->rows.t + (i + 1) * ROW_H };
-        text_in(&b, k->names[row], row == k->sel ? COL_SEL : COL_TEXT, DT_LEFT_LINE);
+        text_in(&b, k->entries[row].name, row == k->sel ? COL_SEL : COL_TEXT, DT_LEFT_LINE);
+        text_in(&b, k->entries[row].info, row == k->sel ? COL_SEL : COL_DIM, DT_RIGHT_LINE);
     }
     if (k->count > ROWS) {
         int track = k->rows.b - k->rows.t;
@@ -408,7 +413,7 @@ static void picker_select(Picker *k, int row)
     if (row >= k->top + ROWS) {
         k->top = row - ROWS + 1;
     }
-    snprintf(k->name, RR_SAVE_NAME_MAX, "%s", k->names[row]);
+    snprintf(k->name, RR_SAVE_NAME_MAX, "%s", k->entries[row].name);
 }
 
 /* Only characters that are valid in file names everywhere. */
@@ -482,7 +487,7 @@ static int picker_step(Picker *k, const In *in)
     }
 }
 
-int rr_modal_pick(int save, const char *title, char names[][RR_SAVE_NAME_MAX], int count,
+int rr_modal_pick(int save, const char *title, const char *note, const RrSaveEntry *entries, int count,
                   char name[RR_SAVE_NAME_MAX])
 {
     Picker k;
@@ -492,13 +497,14 @@ int rr_modal_pick(int save, const char *title, char names[][RR_SAVE_NAME_MAX], i
     memset(&k, 0, sizeof(k));
     k.save = save;
     k.title = title;
-    k.names = names;
+    k.note = note;
+    k.entries = entries;
     k.count = count;
     k.name = name;
     k.sel = -1;
     picker_layout(&k);
     for (i = 0; i < count; i++) {
-        if (strcmp(names[i], name) == 0) {
+        if (strcmp(entries[i].name, name) == 0) {
             picker_select(&k, i);
         }
     }
