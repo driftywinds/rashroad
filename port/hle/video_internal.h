@@ -78,6 +78,8 @@ uint32_t gdi_screen_height(void);
 int gdi_screen_fmt(RrPixelFormat *out);
 const uint8_t *gdi_screen_pixels(void);
 void gdi_screen_mark_dirty(void);
+/* Queues a message for a window, as PostMessage does (user32.c). */
+void user32_post(uint32_t hwnd, uint32_t msg, uint32_t wp, uint32_t lp);
 void gdi_screen_present(void);
 /* Save the screen and its DC state before drawing a modal over it (modal.c), and put both back. */
 void *gdi_ui_begin(void);

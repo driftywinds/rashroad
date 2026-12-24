@@ -513,15 +513,3 @@ void hle_winmm_mmioAscend(Cpu *c)
     uint32_t r = rr_mmio_ascend(hle_arg(c, 0), hle_arg(c, 1), hle_arg(c, 2));
     hle_ret(c, r, 3);
 }
-
-/* MCI is used only around avivideo playback. No MCI implementation exists; log the exact
- * arguments and stop instead of fabricating an MCI status. */
-void hle_winmm_mciSendCommandA(Cpu *c)
-{
-    uint32_t args[4];
-    unsigned i;
-    for (i = 0; i < 4u; i++) {
-        args[i] = hle_arg(c, i);
-    }
-    hle_missing("WINMM.dll", "mciSendCommandA", args, 4u);
-}

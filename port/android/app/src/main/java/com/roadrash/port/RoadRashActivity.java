@@ -24,6 +24,7 @@ import java.nio.charset.StandardCharsets;
 public class RoadRashActivity extends SDLActivity {
     private static final String TAG = "RoadRash";
     private static final int REQUEST_IMPORT = 0x5252;
+    private static final String PREF_NO_VIDEOS = "no_videos";
     private static final int MAX_SHARED_LOG = 60_000;
     private static volatile boolean sImportRunning = false;
     private boolean mNativeReady = false;
@@ -44,7 +45,14 @@ public class RoadRashActivity extends SDLActivity {
         }
         if (AssetImporter.isPlayable(getFilesDir())) {
             offerCrashLog(); // first: the game starts a new log
-            nativeSetDataReady(); // the game waits for this in android_main.c
+            if (sImportRunning) {
+                return; // the running import starts the game
+            }
+            if (!AssetImporter.hasVideos(getFilesDir()) && !videosDeclined()) {
+                offerVideos(null);
+            } else {
+                nativeSetDataReady(); // the game waits for this in android_main.c
+            }
         } else if (!sImportRunning) {
             offerImport(null);
         }
@@ -93,19 +101,56 @@ public class RoadRashActivity extends SDLActivity {
             .setTitle(R.string.import_title)
             .setMessage(message)
             .setCancelable(false)
-            .setPositiveButton(R.string.import_choose, (dialog, which) -> {
-                Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
-                intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
-                        | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
-                try {
-                    startActivityForResult(intent, REQUEST_IMPORT);
-                } catch (android.content.ActivityNotFoundException e) {
-                    Log.e(TAG, "no document picker available", e);
-                    Toast.makeText(this, "No document picker available on this device", Toast.LENGTH_LONG).show();
-                }
-            })
+            .setPositiveButton(R.string.import_choose, (dialog, which) -> pickFolder())
             .setNegativeButton(R.string.import_quit, (dialog, which) -> finish())
             .show();
+    }
+
+    /** For game files imported without the clips. The game also runs without them. */
+    private void offerVideos(String problem) {
+        String message = getString(R.string.videos_message);
+        if (problem != null) {
+            message = getString(R.string.import_failed, problem) + "\n\n" + message;
+        }
+        new AlertDialog.Builder(this)
+            .setTitle(R.string.videos_title)
+            .setMessage(message)
+            .setCancelable(false)
+            .setPositiveButton(R.string.import_choose, (dialog, which) -> pickFolder())
+            .setNegativeButton(R.string.videos_skip, (dialog, which) -> {
+                declineVideos();
+                nativeSetDataReady();
+            })
+            .show();
+    }
+
+    private boolean videosDeclined() {
+        return getPreferences(MODE_PRIVATE).getBoolean(PREF_NO_VIDEOS, false);
+    }
+
+    private void declineVideos() {
+        getPreferences(MODE_PRIVATE).edit().putBoolean(PREF_NO_VIDEOS, true).apply();
+    }
+
+    /** Asks again after a cancelled or failed import. */
+    private void offerAgain(String problem) {
+        if (AssetImporter.isPlayable(getFilesDir())) {
+            offerVideos(problem);
+        } else {
+            offerImport(problem);
+        }
+    }
+
+    private void pickFolder() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        try {
+            startActivityForResult(intent, REQUEST_IMPORT);
+        } catch (android.content.ActivityNotFoundException e) {
+            Log.e(TAG, "no document picker available", e);
+            Toast.makeText(this, "No document picker available on this device", Toast.LENGTH_LONG).show();
+        }
     }
 
     @Override
@@ -116,7 +161,7 @@ public class RoadRashActivity extends SDLActivity {
         }
         final Uri tree = (resultCode == RESULT_OK && data != null) ? data.getData() : null;
         if (tree == null) {
-            offerImport(null);
+            offerAgain(null);
             return;
         }
         try {
@@ -140,7 +185,12 @@ public class RoadRashActivity extends SDLActivity {
                 Log.i(TAG, "imported " + copied + " files");
                 sImportRunning = false;
                 nativeSetDataReady();
-                runOnUiThread(() -> closeQuietly(progress));
+                runOnUiThread(() -> {
+                    closeQuietly(progress);
+                    if (!AssetImporter.hasVideos(appContext.getFilesDir())) {
+                        declineVideos(); // this copy of the game has no clips: do not ask at every start
+                    }
+                });
             } catch (Exception e) {
                 Log.e(TAG, "asset import failed", e);
                 final String reason = String.valueOf(e.getMessage());
@@ -148,7 +198,7 @@ public class RoadRashActivity extends SDLActivity {
                 runOnUiThread(() -> {
                     closeQuietly(progress);
                     if (!isFinishing() && !isDestroyed()) {
-                        offerImport(reason);
+                        offerAgain(reason);
                     }
                 });
             }

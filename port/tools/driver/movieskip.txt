@@ -1,0 +1,4 @@
+# intro clip: 40 s watched, then skipped with a click
+45000 mouse move 100 100
+45100 mouse down 0
+45250 mouse up 0

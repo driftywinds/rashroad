@@ -18,22 +18,19 @@ import java.util.Deque;
  * Copies a user-picked Storage Access Framework folder tree into app-private storage
  * (filesDir/gamedata). Only the original game files are expected; nothing is modified.
  *
- * Only the folders and files the game reads are copied. The 3.21 GB VIDEO and VIDEO_UP trees
- * are skipped unless COPY_VIDEOS is set. Saved games (*.RRS) in the folder are copied too; new
+ * Only the folders and files the game reads are copied. Of the clips that is VIDEO/*.AVI (about
+ * 300 MB); the .MP4 versions (2.7 GB in VIDEO and VIDEO_UP) are not played by the port. Saved games (*.RRS) in the folder are copied too; new
  * saves go to filesDir/saves (ROADRASH_PREFS).
  */
 final class AssetImporter {
     private static final String TAG = "RoadRashImport";
     static final String GAMEDATA_DIR = "gamedata";
 
-    /** Video is 94.6 % of the data and has no decoder in this milestone. */
-    static final boolean COPY_VIDEOS = false;
-
     /** Written last, so an interrupted import is not mistaken for a complete one. */
     private static final String DONE_MARKER = ".import_complete";
-    private static final String[] GAME_DIRS = { "AUDIO", "DATA", "IMAGES", "TEXT" };
+    private static final String VIDEO_DIR = "VIDEO";
+    private static final String[] GAME_DIRS = { "AUDIO", "DATA", "IMAGES", "TEXT", VIDEO_DIR };
     private static final String[] GAME_FILE_TYPES = { ".exe", ".dll", ".rrs" };
-    private static final String[] VIDEO_DIRS = { "VIDEO", "VIDEO_UP" };
     private static final String[] REQUIRED_FILES = {
         "RoadRash95.exe", "DATA/GLOBAL.RSC", "DATA/FAMILIES.RSC", "DATA/BIKESPEC.RSC",
         "DATA/PALETTE.RAW"
@@ -63,6 +60,16 @@ final class AssetImporter {
     static boolean isPlayable(File filesDir) {
         File root = new File(filesDir, GAMEDATA_DIR);
         return new File(root, DONE_MARKER).isFile() && hasRequiredFiles(root);
+    }
+
+    /** Imports made before the port could play clips have none. */
+    static boolean hasVideos(File filesDir) {
+        return locate(new File(filesDir, GAMEDATA_DIR), "VIDEO/INTRO.AVI") != null;
+    }
+
+    private static boolean isUnusedVideo(String rel) {
+        String lower = rel.toLowerCase(java.util.Locale.ROOT);
+        return lower.startsWith("video/") && !lower.endsWith(".avi");
     }
 
     private static boolean hasRequiredFiles(File root) {
@@ -117,7 +124,7 @@ final class AssetImporter {
 
     /** For entries directly in the picked folder. */
     private static boolean wantedDir(String name) {
-        return contains(GAME_DIRS, name) || (COPY_VIDEOS && contains(VIDEO_DIRS, name));
+        return contains(GAME_DIRS, name);
     }
 
     private static boolean wantedFile(String name) {
@@ -182,7 +189,7 @@ final class AssetImporter {
                         pending.push(new Node(docId, rel));
                         continue;
                     }
-                    if (dir.relDir.isEmpty() && !wantedFile(name)) {
+                    if (dir.relDir.isEmpty() ? !wantedFile(name) : isUnusedVideo(rel)) {
                         continue;
                     }
                     File dst = new File(gameDir, rel);

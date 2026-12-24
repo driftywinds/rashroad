@@ -91,8 +91,7 @@ output rates): 51,926 samples, **max error 0 LSB**, 0 mismatches > 1 LSB.
 - Measured: `test_mmio` 225 checks, 0 failures on a 368-byte fixture (fmt, odd-size JUNK,
   300-byte patterned data, fact; RIFF/descend/read pattern/ascend/seek/EOF and the buffered
   get/advance/set path through `dispatch()` with exact ESP pops).
-- `mciSendCommandA` is called only around avivideo. A strong handler logs all four
-  arguments through `hle_missing` and aborts; no MCI status is fabricated.
+- `mciSendCommandA` is called only around avivideo: see `hle/video_mci.c`, which plays the clips.
 
 ## Step 3 — DirectSound (`hle/dsound.c`)
 

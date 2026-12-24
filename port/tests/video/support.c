@@ -336,3 +336,9 @@ uint32_t k32_current_tid(void) { return g_test_tid; }
 
 /* modal.c: no gamepad in the tests */
 int rr_gamepad_get(unsigned user, void *out) { (void)user; (void)out; return 0; }
+
+/* No clip plays in these tests (hle/video_mci.c). */
+int rr_movie_tick(void)
+{
+    return 0;
+}

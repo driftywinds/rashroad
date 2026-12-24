@@ -1193,6 +1193,15 @@ void hle_kernel32_FindClose(Cpu *c)
     hle_ret(c, 1, 1);
 }
 
+/* The game looks for a clip as .MP4 (played by Media Foundation, which the port does not have)
+ * and as .AVI (hle/video_mci.c). It takes the .AVI when there is no .MP4 (0x410b9a-0x410c43). */
+static int is_mp4(const char *name)
+{
+    size_t n = strlen(name);
+    return n > 4u && name[n - 4u] == '.' && (name[n - 3u] | 32) == 'm' && (name[n - 2u] | 32) == 'p' &&
+           name[n - 1u] == '4';
+}
+
 void hle_kernel32_GetFileAttributesExW(Cpu *c)
 {
     uint32_t namep = karg(c, 0), level = karg(c, 1), out = karg(c, 2);
@@ -1211,7 +1220,7 @@ void hle_kernel32_GetFileAttributesExW(Cpu *c)
         hle_ret(c, 0, 3);
         return;
     }
-    if (!hle_path_resolve(name, 0, path, sizeof path) ||
+    if (is_mp4(name) || !hle_path_resolve(name, 0, path, sizeof path) ||
         !os_path_stat(path, &isdir, &size, &mtime)) {
         free(name);
         kerrset(ERROR_FILE_NOT_FOUND);

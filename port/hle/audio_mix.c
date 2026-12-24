@@ -7,6 +7,7 @@
 #include "audio_mix.h"
 #include "audio_core.h"
 #include "midi_stream.h"
+#include "video_mci.h"
 #include "../platform/audio.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -28,6 +29,7 @@ int rr_audio_hle_render(void *user, int16_t *out, unsigned frames, uint32_t rate
     rr_core_mix(out, frames, rate);
     cb_cpu = g_cpu ? g_cpu : g_init_cpu;
     rr_midi_render(cb_cpu, out, frames, rate);
+    rr_movie_mix(out, frames, rate);
     return 1;
 }
 

@@ -8,6 +8,7 @@
 #include "hle.h"
 #include "api.h"
 #include "video_internal.h"
+#include "video_mci.h"
 #include "modal.h"
 #include <stdlib.h>
 #include <string.h>
@@ -573,6 +574,13 @@ static void queue_push(uint32_t hwnd, uint32_t msg, uint32_t wp, uint32_t lp)
 {
     const UWin *w = hwnd ? win_from(hwnd) : NULL;
     queue_push_thread(w ? w->tid : k32_current_tid(), hwnd, msg, wp, lp);
+}
+
+void user32_post(uint32_t hwnd, uint32_t msg, uint32_t wp, uint32_t lp)
+{
+    if (win_from(hwnd)) {
+        queue_push(hwnd, msg, wp, lp);
+    }
 }
 
 static int msg_matches(const UMsg *m, uint32_t hwnd, uint32_t lo, uint32_t hi)
@@ -1553,7 +1561,7 @@ static int fetch_message(Cpu *c, uint32_t msg_ptr, uint32_t hwnd, uint32_t lo, u
         if (!block) {
             return 0;
         }
-        if (!g_ui_tid || k32_current_tid() == g_ui_tid) {
+        if ((!g_ui_tid || k32_current_tid() == g_ui_tid) && !rr_movie_tick()) {
             gdi_screen_present();
         }
         hle_sleep_blocking(1);

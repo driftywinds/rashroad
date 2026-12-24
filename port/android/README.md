@@ -2,8 +2,8 @@
 
 Status, measurements and open issues: `port/docs/android/STATUS.md`. Asset plan:
 `port/docs/android/ASSETS.md`. Controls: `port/docs/android/CONTROLS.md`.
-**Nothing here has been built or run on Android yet** (no SDK/NDK on the authoring host).
-Gradle 9.8.1 did configure the project with AGP 9.5.3 and then stopped at the missing SDK.
+The app is built and signed by `.github/workflows/android-release.yml` and runs on a real phone.
+Notes below that call it unbuilt are older; `port/docs/STATUS.md` is current.
 
 ## Layout
 
@@ -14,13 +14,13 @@ port/android/
   gradle.properties, gradlew(.bat)         Gradle 9.8.1 wrapper (from SDL3 template)
   app/build.gradle                         compileSdk/targetSdk 36, minSdk 26, arm64-v8a only
   app/src/main/AndroidManifest.xml         landscape, immersive, no storage permissions
-  app/src/main/java/org/libsdl/app/*.java  unmodified SDL3 3.4.22 activity (zlib)
+  app/src/main/java/org/libsdl/app/*.java  SDL3 3.4.22 activity (zlib); SDLActivity: 16 MB stack
   app/src/main/java/com/roadrash/port/     RoadRashActivity, AssetImporter
   app/src/main/cpp/CMakeLists.txt          SDL3 (shared) + libmain
   app/src/main/cpp/android_main.c          SDL_main -> runtime/main.c (renamed rr_runtime_main)
   app/src/main/cpp/android_app.c           paths, JNI, pause/resume
   app/src/main/cpp/android_lifecycle.h     rr_android_is_paused / rr_android_set_paused
-  app/src/main/res/...                     launcher icons + strings (from SDL template)
+  app/src/main/res/...                     launcher icon (source: icon/icon_source.png) + strings
   third_party/SDL3-3.4.22-LICENSE.txt      SDL licence
   third_party/SDL3-3.4.22/                 NOT in git: fetched by build_android.ps1 (47.5 MB source)
 ```
@@ -73,7 +73,7 @@ modified by the Android work.
 - `RoadRashActivity.onCreate` calls `nativeSetPaths(getFilesDir())` after `super.onCreate`
   (which loads the libraries). If the minimal data set is missing, an AlertDialog offers
   the SAF folder picker; `AssetImporter` copies on a background thread into
-  `filesDir/gamedata` (videos/manuals/Steam files skipped unless `COPY_VIDEOS=true`).
+  `filesDir/gamedata` (of the clips only `VIDEO/*.AVI`; manuals and Steam files skipped).
 - `onPause`: `nativeSetPaused(true)` **before** `super.onPause()` → lock-free atomic flag,
   `rr_audio_set_suspended(1)` (SDL_PauseAudioStreamDevice; pump/render/MIDI callbacks
   gated) and `rr_winmm_timer_set_paused(1)` (timer thread stops firing; deadlines shifted on

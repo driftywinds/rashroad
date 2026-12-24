@@ -1,0 +1,2 @@
+# intro clip watched to the end, then the menu
+0 poke 5a292d 1

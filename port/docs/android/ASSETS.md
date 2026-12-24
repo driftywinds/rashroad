@@ -1,5 +1,8 @@
 # Android asset plan (owner: android)
 
+> Update: the app now also imports `VIDEO/*.AVI` (59 files, about 300 MB) and plays them. The `.MP4` files and
+> `VIDEO_UP/` are skipped. `COPY_VIDEOS` no longer exists.
+
 All sizes are measured from `re/assets/inventory.csv` (454 files, 3,393,187,782 bytes =
 3.16 GiB; `re/assets/inventory_summary.txt` totals agree). 1 MiB = 1,048,576 bytes.
 

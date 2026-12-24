@@ -77,6 +77,28 @@ static unsigned long long v_stat_last, v_stat_frames, v_stat_prev;
 static void push_event(const RrVideoEvent *ev);
 static void touch_finger(RrTouchKind kind, uint64_t finger, float x, float y);
 
+/* Frame dumps, at most one per interval. A frame drawn inside the interval is kept back and
+ * written when the interval ends, so a screen that is drawn only once is never lost. */
+static int v_dump_pending;
+static void dump_tick(void)
+{
+    const char *dir = getenv("RR_VIDEO_DUMP_DIR");
+    const char *iv = getenv("RR_VIDEO_DUMP_INTERVAL_MS");
+    unsigned long long now = SDL_GetTicks();
+    unsigned interval = iv && atoi(iv) > 0 ? (unsigned)atoi(iv) : 500u;
+    char path[1024];
+    if (!v_dump_pending || !dir || !*dir || (v_dump_last != 0 && now - v_dump_last < interval)) {
+        return;
+    }
+    snprintf(path, sizeof path, "%s/frame-%06llu.bmp", dir, v_dump_seq);
+    if (rr_video_save_frame(path)) {
+        fprintf(stderr, "[rr-video] dump %s at %llums\n", path, now);
+    }
+    v_dump_seq++;
+    v_dump_last = now;
+    v_dump_pending = 0;
+}
+
 static void vscript_tick(void)
 {
     unsigned long long t;
@@ -721,6 +743,7 @@ static void sdl_handle_event(const SDL_Event *e)
 void rr_video_pump(void)
 {
     SDL_Event e;
+    dump_tick();
     vscript_tick();
     if (!v_window) {
         return;
@@ -981,25 +1004,8 @@ int rr_video_present(const uint8_t *pixels, int w, int h, int pitch, int fmt)
 #ifndef RR_HLE_NO_SDL
     {
         unsigned long long now = SDL_GetTicks();
-        const char *ddir = getenv("RR_VIDEO_DUMP_DIR");
-        const char *iv = getenv("RR_VIDEO_DUMP_INTERVAL_MS");
-        unsigned interval = 500;
-        if (iv && *iv) {
-            int v = atoi(iv);
-            if (v > 0) {
-                interval = (unsigned)v;
-            }
-        }
-        if (ddir && *ddir && (v_dump_last == 0 || now - v_dump_last >= interval)) {
-            char path[1024];
-            snprintf(path, sizeof path, "%s/frame-%06llu.bmp", ddir,
-                     (unsigned long long)v_dump_seq);
-            if (rr_video_save_frame(path)) {
-                fprintf(stderr, "[rr-video] dump %s at %llums\n", path, now);
-            }
-            v_dump_seq++;
-            v_dump_last = now;
-        }
+        v_dump_pending = 1;
+        dump_tick();
         v_stat_frames++;
         if (getenv("RR_VIDEO_STATS") && v_stat_last != 0 && now - v_stat_last >= 5000) {
             fprintf(stderr, "[rr-video] frames=%llu dt=%llums fps=%.1f\n",
