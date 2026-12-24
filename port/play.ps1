@@ -1,5 +1,5 @@
 # Start the game in a window, with no time limit. Close the window (or press Esc twice in a race) to leave.
-# Keys: W accelerate, S brake, Left/Right steer, A / D / Space / Up / Down attacks, F likely nitro, Esc quit race.
+# Keys: W accelerate, S brake, A/D turn, Left/Right lean, Up swing, Down kick, Space backhand, Shift nitro, F dismount, Esc quit race.
 param([string]$GameDir = (Split-Path -Parent $PSScriptRoot))
 $ErrorActionPreference = 'Stop'
 $exe = Join-Path $PSScriptRoot 'recomp\build\obj\rrsim.exe'

@@ -15,6 +15,7 @@
 #include <string.h>
 #include <strings.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 #if !defined(__ANDROID__)
 /* Host-side syntax probes compile this file for non-Android targets, where SDL_system.h
@@ -29,6 +30,7 @@ extern const char *SDL_GetAndroidInternalStoragePath(void);
 
 static _Atomic int g_paused;
 static _Atomic int g_paths_ready;
+static _Atomic int g_data_ready;
 static char g_files_dir[RR_ANDROID_PATH_MAX];
 static char g_game_dir[RR_ANDROID_PATH_MAX];
 static char g_save_dir[RR_ANDROID_PATH_MAX];
@@ -118,6 +120,58 @@ const char *rr_android_prepare_main(void)
     return g_pe_path;
 }
 
+/* Blocks until Java reports complete game files (first start: until the import is done).
+ * Returns 0 when the activity is being closed. */
+int rr_android_wait_for_data(void)
+{
+    SDL_Init(SDL_INIT_EVENTS);
+    while (!atomic_load_explicit(&g_data_ready, memory_order_acquire)) {
+        SDL_Event e;
+        while (SDL_PollEvent(&e)) {
+            if (e.type == SDL_EVENT_QUIT || e.type == SDL_EVENT_TERMINATING) {
+                return 0;
+            }
+        }
+        SDL_Delay(50);
+    }
+    return 1;
+}
+
+/* The runtime reports to stderr, which Android discards. Keep it in filesDir/log.txt; the
+ * activity offers to share the previous one (log_previous.txt) after a crash. */
+void rr_android_open_log(void)
+{
+    char now[RR_ANDROID_PATH_MAX + 32];
+    char before[RR_ANDROID_PATH_MAX + 32];
+    snprintf(now, sizeof(now), "%s/log.txt", g_files_dir);
+    snprintf(before, sizeof(before), "%s/log_previous.txt", g_files_dir);
+    (void)rename(now, before);
+    if (freopen(now, "w", stderr)) {
+        setvbuf(stderr, NULL, _IONBF, 0);
+        fprintf(stderr, "[android] page size %ld, game data %s\n", sysconf(_SC_PAGESIZE), g_game_dir);
+    }
+}
+
+/* The MIDI bank ships inside the APK; hle/midi_stream.c looks for it in the game folder. */
+void rr_android_install_soundfont(void)
+{
+    static const char name[] = "FluidR3Mono_GM.sf3";
+    char path[RR_ANDROID_PATH_MAX + 32];
+    struct stat st;
+    size_t size = 0;
+    void *data;
+    snprintf(path, sizeof(path), "%s/%s", g_game_dir, name);
+    if (stat(path, &st) == 0 && st.st_size > 0) {
+        return;
+    }
+    data = SDL_LoadFile(name, &size); /* relative names are read from the APK's assets */
+    if (!data || !SDL_SaveFile(path, data, size)) {
+        fprintf(stderr, "[android] soundfont not installed: %s\n", SDL_GetError());
+        (void)remove(path);
+    }
+    SDL_free(data);
+}
+
 /* ---- JNI entry points for com.roadrash.port.RoadRashActivity ---------------------------- */
 
 JNIEXPORT void JNICALL Java_com_roadrash_port_RoadRashActivity_nativeSetPaths(
@@ -145,4 +199,12 @@ JNIEXPORT void JNICALL Java_com_roadrash_port_RoadRashActivity_nativeSetPaused(
     (void)env;
     (void)clazz;
     rr_android_set_paused(paused ? 1 : 0);
+}
+
+JNIEXPORT void JNICALL Java_com_roadrash_port_RoadRashActivity_nativeSetDataReady(
+    JNIEnv *env, jclass clazz)
+{
+    (void)env;
+    (void)clazz;
+    atomic_store_explicit(&g_data_ready, 1, memory_order_release);
 }

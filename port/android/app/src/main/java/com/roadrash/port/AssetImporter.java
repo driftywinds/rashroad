@@ -18,10 +18,9 @@ import java.util.Deque;
  * Copies a user-picked Storage Access Framework folder tree into app-private storage
  * (filesDir/gamedata). Only the original game files are expected; nothing is modified.
  *
- * The copy is a plan-level implementation (see port/docs/android/ASSETS.md). It deliberately
- * skips the 3.21 GB VIDEO and VIDEO_UP trees unless COPY_VIDEOS is set, plus the three PDF
- * manuals in EXTRAS and Steam's configuration in SteamInput. Saves never pass through here:
- * the game writes them to filesDir/saves (ROADRASH_PREFS).
+ * Only the folders and files the game reads are copied. The 3.21 GB VIDEO and VIDEO_UP trees
+ * are skipped unless COPY_VIDEOS is set. Saved games (*.RRS) in the folder are copied too; new
+ * saves go to filesDir/saves (ROADRASH_PREFS).
  */
 final class AssetImporter {
     private static final String TAG = "RoadRashImport";
@@ -30,7 +29,10 @@ final class AssetImporter {
     /** Video is 94.6 % of the data and has no decoder in this milestone. */
     static final boolean COPY_VIDEOS = false;
 
-    private static final String[] SKIP_DIRS = { "EXTRAS", "SteamInput" };
+    /** Written last, so an interrupted import is not mistaken for a complete one. */
+    private static final String DONE_MARKER = ".import_complete";
+    private static final String[] GAME_DIRS = { "AUDIO", "DATA", "IMAGES", "TEXT" };
+    private static final String[] GAME_FILE_TYPES = { ".exe", ".dll", ".rrs" };
     private static final String[] VIDEO_DIRS = { "VIDEO", "VIDEO_UP" };
     private static final String[] REQUIRED_FILES = {
         "RoadRash95.exe", "DATA/GLOBAL.RSC", "DATA/FAMILIES.RSC", "DATA/BIKESPEC.RSC",
@@ -60,6 +62,10 @@ final class AssetImporter {
     /** True when the minimal non-video data set appears to be in app-private storage. */
     static boolean isPlayable(File filesDir) {
         File root = new File(filesDir, GAMEDATA_DIR);
+        return new File(root, DONE_MARKER).isFile() && hasRequiredFiles(root);
+    }
+
+    private static boolean hasRequiredFiles(File root) {
         for (String rel : REQUIRED_FILES) {
             File f = locate(root, rel);
             if (f == null || !f.isFile() || f.length() == 0) {
@@ -100,17 +106,25 @@ final class AssetImporter {
         return cur;
     }
 
-    private static boolean skipDir(String name) {
-        for (String s : SKIP_DIRS) {
+    private static boolean contains(String[] list, String name) {
+        for (String s : list) {
             if (s.equalsIgnoreCase(name)) {
                 return true;
             }
         }
-        if (!COPY_VIDEOS) {
-            for (String s : VIDEO_DIRS) {
-                if (s.equalsIgnoreCase(name)) {
-                    return true;
-                }
+        return false;
+    }
+
+    /** For entries directly in the picked folder. */
+    private static boolean wantedDir(String name) {
+        return contains(GAME_DIRS, name) || (COPY_VIDEOS && contains(VIDEO_DIRS, name));
+    }
+
+    private static boolean wantedFile(String name) {
+        String lower = name.toLowerCase(java.util.Locale.ROOT);
+        for (String s : GAME_FILE_TYPES) {
+            if (lower.endsWith(s)) {
+                return true;
             }
         }
         return false;
@@ -161,14 +175,14 @@ final class AssetImporter {
                     }
                     String rel = dir.relDir.isEmpty() ? name : dir.relDir + "/" + name;
                     if (DocumentsContract.Document.MIME_TYPE_DIR.equals(mime)) {
-                        if (dir.relDir.isEmpty() && skipDir(name)) {
-                            Log.i(TAG, "skipping directory " + rel + " (not imported; see ASSETS.md)");
+                        if (dir.relDir.isEmpty() && !wantedDir(name)) {
+                            Log.i(TAG, "skipping directory " + rel);
                             continue;
                         }
                         pending.push(new Node(docId, rel));
                         continue;
                     }
-                    if (dir.relDir.isEmpty() && skipDir(name)) {
+                    if (dir.relDir.isEmpty() && !wantedFile(name)) {
                         continue;
                     }
                     File dst = new File(gameDir, rel);
@@ -184,6 +198,12 @@ final class AssetImporter {
                     }
                 }
             }
+        }
+        if (!hasRequiredFiles(gameDir)) {
+            throw new IOException("this folder does not hold the complete game");
+        }
+        if (!new File(gameDir, DONE_MARKER).createNewFile()) {
+            Log.i(TAG, "import marker already present");
         }
         Log.i(TAG, "import finished: " + copied + " files, " + (copiedBytes >> 20) + " MiB");
         return copied;

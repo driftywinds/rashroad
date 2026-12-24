@@ -9,6 +9,11 @@ import android.widget.Toast;
 
 import org.libsdl.app.SDLActivity;
 
+import java.io.File;
+import java.io.IOException;
+import java.io.RandomAccessFile;
+import java.nio.charset.StandardCharsets;
+
 /**
  * Road Rash port activity. It only supplies Android lifecycle, app-private paths and the
  * first-run game-folder importer around the unmodified SDL3 3.4.22 SDLActivity.
@@ -19,7 +24,8 @@ import org.libsdl.app.SDLActivity;
 public class RoadRashActivity extends SDLActivity {
     private static final String TAG = "RoadRash";
     private static final int REQUEST_IMPORT = 0x5252;
-    private static boolean sImportOffered = false;
+    private static final int MAX_SHARED_LOG = 60_000;
+    private static volatile boolean sImportRunning = false;
     private boolean mNativeReady = false;
 
     @Override
@@ -36,16 +42,57 @@ public class RoadRashActivity extends SDLActivity {
             Log.e(TAG, "libmain.so has no nativeSetPaths", e);
             return;
         }
-        if (!AssetImporter.isPlayable(getFilesDir()) && !sImportOffered) {
-            sImportOffered = true;
-            offerImport();
+        if (AssetImporter.isPlayable(getFilesDir())) {
+            offerCrashLog(); // first: the game starts a new log
+            nativeSetDataReady(); // the game waits for this in android_main.c
+        } else if (!sImportRunning) {
+            offerImport(null);
         }
     }
 
-    private void offerImport() {
+    /** After a crash, the log of that run can be sent to the developer. */
+    private void offerCrashLog() {
+        File log = new File(getFilesDir(), "log.txt");
+        final String text = readTail(log, MAX_SHARED_LOG);
+        if (!text.contains("[rr-crash]") && !text.contains("[rr] fatal:")) {
+            return;
+        }
+        new AlertDialog.Builder(this)
+            .setTitle(R.string.crash_title)
+            .setMessage(R.string.crash_message)
+            .setPositiveButton(R.string.crash_share, (dialog, which) -> {
+                Intent send = new Intent(Intent.ACTION_SEND);
+                send.setType("text/plain");
+                send.putExtra(Intent.EXTRA_SUBJECT, "Road Rash log");
+                send.putExtra(Intent.EXTRA_TEXT, text);
+                startActivity(Intent.createChooser(send, getString(R.string.crash_share)));
+            })
+            .setNegativeButton(android.R.string.cancel, null)
+            .show();
+    }
+
+    private static String readTail(File file, int max) {
+        try (RandomAccessFile in = new RandomAccessFile(file, "r")) {
+            long start = Math.max(0L, in.length() - max);
+            byte[] data = new byte[(int) (in.length() - start)];
+            in.seek(start);
+            in.readFully(data);
+            return new String(data, StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            return "";
+        }
+    }
+
+    /** problem: why the last attempt failed, or null at first. The game cannot start without files. */
+    private void offerImport(String problem) {
+        String message = getString(R.string.import_message);
+        if (problem != null) {
+            message = getString(R.string.import_failed, problem) + "\n\n" + message;
+        }
         new AlertDialog.Builder(this)
             .setTitle(R.string.import_title)
-            .setMessage(R.string.import_message)
+            .setMessage(message)
+            .setCancelable(false)
             .setPositiveButton(R.string.import_choose, (dialog, which) -> {
                 Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
                 intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
@@ -57,7 +104,7 @@ public class RoadRashActivity extends SDLActivity {
                     Toast.makeText(this, "No document picker available on this device", Toast.LENGTH_LONG).show();
                 }
             })
-            .setNegativeButton(android.R.string.cancel, null)
+            .setNegativeButton(R.string.import_quit, (dialog, which) -> finish())
             .show();
     }
 
@@ -69,7 +116,7 @@ public class RoadRashActivity extends SDLActivity {
         }
         final Uri tree = (resultCode == RESULT_OK && data != null) ? data.getData() : null;
         if (tree == null) {
-            Toast.makeText(this, R.string.import_canceled, Toast.LENGTH_SHORT).show();
+            offerImport(null);
             return;
         }
         try {
@@ -78,21 +125,40 @@ public class RoadRashActivity extends SDLActivity {
             Log.w(TAG, "tree grant is not persistable; copying in this process only", e);
         }
         final android.content.Context appContext = getApplicationContext();
-        Toast.makeText(this, R.string.import_running, Toast.LENGTH_LONG).show();
+        sImportRunning = true;
+        final AlertDialog progress = new AlertDialog.Builder(this)
+            .setTitle(R.string.app_name)
+            .setMessage(R.string.import_running)
+            .setCancelable(false)
+            .show();
+        getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         // The importer only writes files below filesDir/gamedata while the activity stays alive;
         // a future improvement is a foreground service or WorkManager job for very slow cards.
         new Thread(() -> {
             try {
                 int copied = AssetImporter.importTree(appContext.getContentResolver(), tree, appContext.getFilesDir());
-                runOnUiThread(() -> Toast.makeText(appContext,
-                        appContext.getString(R.string.import_done, copied), Toast.LENGTH_LONG).show());
+                Log.i(TAG, "imported " + copied + " files");
+                sImportRunning = false;
+                nativeSetDataReady();
+                runOnUiThread(() -> closeQuietly(progress));
             } catch (Exception e) {
                 Log.e(TAG, "asset import failed", e);
                 final String reason = String.valueOf(e.getMessage());
-                runOnUiThread(() -> Toast.makeText(appContext,
-                        appContext.getString(R.string.import_failed, reason), Toast.LENGTH_LONG).show());
+                sImportRunning = false;
+                runOnUiThread(() -> {
+                    closeQuietly(progress);
+                    if (!isFinishing() && !isDestroyed()) {
+                        offerImport(reason);
+                    }
+                });
             }
         }, "RoadRashImport").start();
+    }
+
+    private void closeQuietly(AlertDialog dialog) {
+        if (!isDestroyed() && dialog.isShowing()) {
+            dialog.dismiss();
+        }
     }
 
     @Override
@@ -114,4 +180,5 @@ public class RoadRashActivity extends SDLActivity {
 
     private static native void nativeSetPaths(String filesDir);
     private static native void nativeSetPaused(boolean paused);
+    private static native void nativeSetDataReady();
 }

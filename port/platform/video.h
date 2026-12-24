@@ -66,6 +66,8 @@ int rr_video_message_box(const char *title, const char *text, unsigned type);
 int rr_video_can_prompt(void);
 /* Show or hide the on-screen keyboard where there is one; typed text arrives as RR_VEVT_CHAR. */
 void rr_video_text_input(int on);
+/* user32.c: a race is running (touches drive the on-screen controls) or not (touches click). */
+void rr_video_set_in_race(int on);
 #ifdef __cplusplus
 }
 #endif

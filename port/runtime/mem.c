@@ -51,6 +51,9 @@ void rr_mem_commit(uint32_t addr, uint32_t len) {
         }
     }
 #else
+    /* 64 KiB steps as on Windows: this also covers devices with 16 KiB pages. */
+    lo &= ~(uint64_t)0xffffull;
+    hi = (hi + 0xffffull) & ~(uint64_t)0xffffull;
     if (mprotect(g_mem + lo, (size_t)(hi - lo), PROT_READ | PROT_WRITE) != 0)
         rr_abort("mprotect failed at %08x len %llu: %s", (unsigned)lo, (unsigned long long)(hi - lo), strerror(errno));
 #endif

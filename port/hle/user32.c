@@ -863,6 +863,7 @@ static void request_close(void)
 
 int rr_modal_available(void)
 {
+    rr_video_set_in_race(0); /* dialogs are clicked, also during a race */
     if (g_ui_tid && k32_current_tid() != g_ui_tid) {
         return 0;
     }
@@ -2259,14 +2260,27 @@ void hle_user32_ValidateRect(Cpu *c)
     RET(1u, 2);
 }
 
+/* The race loop (0x457af0) polls with PeekMessage; the menus wait in GetMessage (0x4613e0).
+ * That tells the platform layer whether touches drive the bike or click. */
+static void note_loop(uint32_t return_to)
+{
+    if (return_to == 0x00457b45u || return_to == 0x00457b7du) {
+        rr_video_set_in_race(1);
+    } else if (return_to == 0x00461846u || return_to == 0x00461875u) {
+        rr_video_set_in_race(0);
+    }
+}
+
 void hle_user32_GetMessageA(Cpu *c)
 {
+    note_loop(rd32(c->gpr[4]));
     int r = fetch_message(c, ARG(0), ARG(1), ARG(2), ARG(3), 1, 1);
     RET(r, 4);
 }
 
 void hle_user32_PeekMessageA(Cpu *c)
 {
+    note_loop(rd32(c->gpr[4]));
     int r = fetch_message(c, ARG(0), ARG(1), ARG(2), ARG(3), ARG(4) != 0u, 0);
     RET(r, 5);
 }

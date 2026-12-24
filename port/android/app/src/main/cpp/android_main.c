@@ -11,6 +11,9 @@
 
 extern int rr_runtime_main(int argc, char **argv);
 extern const char *rr_android_prepare_main(void);
+extern int rr_android_wait_for_data(void);
+extern void rr_android_open_log(void);
+extern void rr_android_install_soundfont(void);
 
 int main(int argc, char *argv[])
 {
@@ -24,6 +27,15 @@ int main(int argc, char *argv[])
                      "RoadRash: app storage unavailable; cannot locate RoadRash95.exe");
         return 1;
     }
+    /* Before SDL opens the window: landscape only, and Back arrives as a key (Esc). */
+    SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
+    SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");
+    if (!rr_android_wait_for_data()) {
+        return 0; /* the app was closed before any game files were chosen */
+    }
+    pe = rr_android_prepare_main(); /* the import may have brought another spelling of the name */
+    rr_android_open_log();
+    rr_android_install_soundfont();
     SDL_Log("RoadRash: loading PE image %s", pe);
     args[0] = (char *)"RoadRash95.exe";
     args[1] = (char *)pe;

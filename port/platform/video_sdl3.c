@@ -6,6 +6,7 @@
  * Build with -DRR_HLE_NO_SDL for a headless-only stub (unit tests, servers).
  */
 #include "video.h"
+#include "touch.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -74,6 +75,7 @@ static unsigned long long v_script_t0;
 static unsigned long long v_dump_seq, v_dump_last;
 static unsigned long long v_stat_last, v_stat_frames, v_stat_prev;
 static void push_event(const RrVideoEvent *ev);
+static void touch_finger(RrTouchKind kind, uint64_t finger, float x, float y);
 
 static void vscript_tick(void)
 {
@@ -106,6 +108,8 @@ static void vscript_tick(void)
                 } else if (strcmp(w1, "mouse") == 0 && n >= 4 &&
                            (strcmp(w2, "down") == 0 || strcmp(w2, "up") == 0)) {
                     e->kind = strcmp(w2, "down") == 0 ? 3 : 4; e->a = n1;
+                } else if (strcmp(w1, "touch") == 0 && n >= 5) { /* <ms> touch down|up <x> <y>, 0-1000 */
+                    e->kind = strcmp(w2, "down") == 0 ? 10 : 11; e->a = n1; e->b = n2;
                 } else if (strcmp(w1, "wheel") == 0 && n >= 3) {
                     e->kind = 5; e->a = atoi(w2);
                 } else if (strcmp(w1, "text") == 0) {
@@ -174,6 +178,12 @@ static void vscript_tick(void)
         case 6:
             ev.type = RR_VEVT_QUIT;
             break;
+        case 10:
+        case 11:
+            fprintf(stderr, "[rr-input] t=%llu touch %d %d %d\n", t, e->kind == 10, e->a, e->b);
+            touch_finger(e->kind == 10 ? RR_TOUCH_DOWN : RR_TOUCH_UP, (uint64_t)(e->a / 100),
+                         (float)e->a / 1000.0f, (float)e->b / 1000.0f);
+            continue;
         case 9:
             ev.type = RR_VEVT_CHAR; ev.key = e->a;
             break;
@@ -506,6 +516,7 @@ static int vk_from_scancode(SDL_Scancode sc)
     case SDL_SCANCODE_F10: return 0x79;
     case SDL_SCANCODE_F11: return 0x7a;
     case SDL_SCANCODE_F12: return 0x7b;
+    case SDL_SCANCODE_AC_BACK: return 0x1b; /* Android's Back acts as Esc */
     case SDL_SCANCODE_KP_0: return 0x60;
     case SDL_SCANCODE_KP_1: return 0x61;
     case SDL_SCANCODE_KP_2: return 0x62;
@@ -518,6 +529,60 @@ static int vk_from_scancode(SDL_Scancode sc)
     case SDL_SCANCODE_KP_9: return 0x69;
     default: return 0;
     }
+}
+
+/* ---- on-screen race controls ------------------------------------------------------- */
+static int v_in_race;
+static int v_touch = -1;     /* the device is played by touch */
+static int v_touch_hidden;   /* a gamepad or keyboard was used last */
+
+static int touch_enabled(void)
+{
+    if (v_touch < 0) {
+        const char *env = getenv("RR_TOUCH"); /* 1 = show them on a PC too (test aid) */
+#ifdef __ANDROID__
+        v_touch = !(env && *env == '0');
+#else
+        v_touch = env && *env == '1';
+#endif
+    }
+    return v_touch;
+}
+
+static void touch_key(int vk, int down)
+{
+    RrVideoEvent ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = down ? RR_VEVT_KEYDOWN : RR_VEVT_KEYUP;
+    ev.key = vk;
+    v_keys[vk & 0xff] = down ? 1u : 0u;
+    push_event(&ev);
+}
+
+static void touch_finger(RrTouchKind kind, uint64_t finger, float x, float y)
+{
+    v_touch_hidden = 0;
+    if (v_in_race || kind == RR_TOUCH_UP) {
+        rr_touch_event(kind, finger, x, y, touch_key);
+    }
+}
+
+static void touch_draw(void)
+{
+    SDL_Rect safe;
+    int w = 0;
+    int h = 0;
+    int left = 0;
+    int right = 0;
+    if (!v_in_race || v_touch_hidden || !touch_enabled()) {
+        return;
+    }
+    if (SDL_GetWindowSafeArea(v_window, &safe) && SDL_GetWindowSize(v_window, &w, &h) && w > 0) {
+        left = safe.x * v_out_w / w;
+        right = (w - safe.x - safe.w) * v_out_w / w;
+    }
+    rr_touch_layout(v_out_w, v_out_h, left, right);
+    rr_touch_draw(v_renderer);
 }
 
 static void map_mouse_to_frame(double wx, double wy, int *ox, int *oy)
@@ -561,7 +626,26 @@ static void sdl_handle_event(const SDL_Event *e)
 {
     RrVideoEvent ev;
     memset(&ev, 0, sizeof(ev));
+    if (touch_enabled() && v_in_race
+        && ((e->type == SDL_EVENT_MOUSE_MOTION && e->motion.which == SDL_TOUCH_MOUSEID)
+            || ((e->type == SDL_EVENT_MOUSE_BUTTON_DOWN || e->type == SDL_EVENT_MOUSE_BUTTON_UP)
+                && e->button.which == SDL_TOUCH_MOUSEID))) {
+        return; /* the same touch arrives as a finger event */
+    }
     switch (e->type) {
+    case SDL_EVENT_FINGER_DOWN:
+    case SDL_EVENT_FINGER_MOTION:
+    case SDL_EVENT_FINGER_UP:
+    case SDL_EVENT_FINGER_CANCELED:
+        if (touch_enabled()) {
+            touch_finger(e->type == SDL_EVENT_FINGER_DOWN ? RR_TOUCH_DOWN
+                         : e->type == SDL_EVENT_FINGER_MOTION ? RR_TOUCH_MOVE : RR_TOUCH_UP,
+                         (uint64_t)e->tfinger.fingerID, e->tfinger.x, e->tfinger.y);
+        }
+        break;
+    case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+        v_touch_hidden = 1;
+        break;
     case SDL_EVENT_QUIT:
         ev.type = RR_VEVT_QUIT;
         push_event(&ev);
@@ -626,6 +710,7 @@ static void sdl_handle_event(const SDL_Event *e)
         break;
     }
     case SDL_EVENT_WINDOW_FOCUS_LOST:
+        rr_touch_release(touch_key);
         memset(v_keys, 0, sizeof(v_keys));
         break;
     default:
@@ -660,7 +745,20 @@ static int sdl_create_window(void)
             return 0;
         }
     }
-    v_window = SDL_CreateWindow(v_title, v_w, v_h, SDL_WINDOW_RESIZABLE);
+#ifdef __ANDROID__
+    v_window = SDL_CreateWindow(v_title, v_w, v_h, SDL_WINDOW_RESIZABLE | SDL_WINDOW_FULLSCREEN);
+#else
+    {
+        const char *size = getenv("RR_WINDOW_SIZE"); /* <w>x<h>: test aid */
+        int w = v_w;
+        int h = v_h;
+        if (size && sscanf(size, "%dx%d", &w, &h) != 2) {
+            w = v_w;
+            h = v_h;
+        }
+        v_window = SDL_CreateWindow(v_title, w, h, SDL_WINDOW_RESIZABLE);
+    }
+#endif
     if (!v_window) {
         fprintf(stderr, "SDL3 create window failed: %s\n", SDL_GetError());
         return 0;
@@ -672,8 +770,10 @@ static int sdl_create_window(void)
         v_window = NULL;
         return 0;
     }
-    SDL_SetWindowAspectRatio(v_window, (float)v_w / (float)v_h, (float)v_w / (float)v_h);
-#ifndef __ANDROID__ /* there it would open the on-screen keyboard; see rr_video_text_input */
+#ifndef __ANDROID__ /* text input would open the on-screen keyboard; see rr_video_text_input */
+    if (!getenv("RR_WINDOW_SIZE")) {
+        SDL_SetWindowAspectRatio(v_window, (float)v_w / (float)v_h, (float)v_w / (float)v_h);
+    }
     SDL_StartTextInput(v_window);
 #endif
     return 1;
@@ -699,7 +799,11 @@ static int sdl_ensure_texture(void)
     v_texw = v_fw;
     v_texh = v_fh;
     SDL_SetTextureBlendMode(v_texture, SDL_BLENDMODE_NONE);
+#ifdef __ANDROID__
+    SDL_SetTextureScaleMode(v_texture, SDL_SCALEMODE_LINEAR); /* fills the height, see below */
+#else
     SDL_SetTextureScaleMode(v_texture, SDL_SCALEMODE_NEAREST);
+#endif
     return 1;
 }
 
@@ -708,9 +812,11 @@ static void sdl_compute_destination(int ow, int oh)
     float sx = (float)ow / (float)v_fw;
     float sy = (float)oh / (float)v_fh;
     float s = sx < sy ? sx : sy;
+#ifndef __ANDROID__
     if (s >= 1.0f) {
         s = (float)(int)s; /* prefer whole-pixel upscaling when possible */
     }
+#endif
     v_dst_w = (float)v_fw * s;
     v_dst_h = (float)v_fh * s;
     v_dst_x = ((float)ow - v_dst_w) * 0.5f;
@@ -746,6 +852,14 @@ int rr_video_refresh(void)
     dst.w = v_dst_w;
     dst.h = v_dst_h;
     SDL_RenderTexture(v_renderer, v_texture, &src, &dst);
+    touch_draw();
+    if (getenv("RR_RENDER_SHOT")) { /* test aid: what the player sees, controls included */
+        SDL_Surface *shot = SDL_RenderReadPixels(v_renderer, NULL);
+        if (shot) {
+            SDL_SaveBMP(shot, getenv("RR_RENDER_SHOT"));
+            SDL_DestroySurface(shot);
+        }
+    }
     SDL_RenderPresent(v_renderer);
     return 1;
 }
@@ -996,6 +1110,18 @@ void rr_video_set_title(const char *title)
     if (v_window) {
         SDL_SetWindowTitle(v_window, v_title);
     }
+#endif
+}
+
+void rr_video_set_in_race(int on)
+{
+#ifndef RR_HLE_NO_SDL
+    if (v_in_race && !on) {
+        rr_touch_release(touch_key);
+    }
+    v_in_race = on;
+#else
+    (void)on;
 #endif
 }
 

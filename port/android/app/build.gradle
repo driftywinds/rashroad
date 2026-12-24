@@ -38,6 +38,13 @@ android {
         }
     }
 
+    // The MIDI bank (and its licence) goes into the APK; android_app.c copies it to the game folder.
+    sourceSets {
+        main {
+            assets.srcDirs += '../../third_party/FluidR3Mono'
+        }
+    }
+
     // Upload key: RR_KEYSTORE (path), RR_KEYSTORE_PASSWORD, RR_KEY_ALIAS, RR_KEY_PASSWORD.
     // .github/workflows/android-release.yml sets them from GitHub secrets. Never commit the key.
     def keystorePath = System.getenv('RR_KEYSTORE')

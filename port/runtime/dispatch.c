@@ -10,6 +10,10 @@
 #include <signal.h>
 #include <unistd.h>
 #include <sched.h>
+#ifdef __ANDROID__
+#include <dlfcn.h>
+#include <ucontext.h>
+#endif
 #include <time.h>
 #endif
 #include "dispatch.h"
@@ -675,9 +679,27 @@ void rr_fault_dump(void)
 #else
 static void rr_signal_handler(int sig, siginfo_t *info, void *context)
 {
+    void *fault = info ? info->si_addr : NULL;
+    fprintf(stderr, "[rr-crash] signal %d addr %p guest-addr %llx\n", sig, fault,
+            (unsigned long long)((uintptr_t)fault - (uintptr_t)g_mem));
+#if defined(__ANDROID__) && defined(__aarch64__)
+    {   /* library offsets: look them up with llvm-symbolizer in the unstripped libmain.so */
+        const ucontext_t *uc = (const ucontext_t *)context;
+        const uintptr_t at[2] = { (uintptr_t)uc->uc_mcontext.pc, (uintptr_t)uc->uc_mcontext.regs[30] };
+        int i;
+        for (i = 0; i < 2; i++) {
+            Dl_info lib;
+            if (dladdr((void *)at[i], &lib) && lib.dli_fbase) {
+                fprintf(stderr, "[rr-crash] %s %s+%llx (%s)\n", i ? "lr" : "pc",
+                        lib.dli_fname ? lib.dli_fname : "?",
+                        (unsigned long long)(at[i] - (uintptr_t)lib.dli_fbase),
+                        lib.dli_sname ? lib.dli_sname : "?");
+            }
+        }
+    }
+#else
     (void)context;
-    fprintf(stderr, "[rr-crash] signal %d addr %p\n", sig,
-            (info && info->si_addr) ? info->si_addr : NULL);
+#endif
     dump_state(stderr);
     fflush(stderr);
     _exit(128 + sig);
