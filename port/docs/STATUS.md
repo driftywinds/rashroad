@@ -1,4 +1,4 @@
-# Status (2026-12-24)
+# Status (2026-12-24, v1.0.0)
 
 "Checked" means seen in a scripted run or a test on Windows x64. Older notes in `docs/hle/` describe
 earlier states; where they disagree, this file is current.

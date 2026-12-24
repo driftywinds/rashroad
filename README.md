@@ -23,10 +23,13 @@ see `port/third_party/SDL3-VERSIONS.md` and `port/build.ps1` for what is expecte
 ## Android release
 1. Encode the key. PowerShell: `[Convert]::ToBase64String([IO.File]::ReadAllBytes("release.keystore")) | Set-Clipboard`
 2. Add repository secrets `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`.
-3. Give the version number in one of two ways. Both publish the signed APK under Releases as `v1.2.3`:
+3. Give the version number in one of two ways. Both publish the signed APK under
+   Releases as the pre-release `v1.2.3`:
    - push a tag: `git tag v1.2.3`, `git push origin v1.2.3`
-   - Actions tab > Android release > Run workflow, and type `1.2.3`. Untick "publish" to get only the
-     APK as a build artifact; that also works without the secrets and then makes a debug APK.
+   - Actions tab > Android release > Run workflow, and type `1.2.3`
+
+Every run publishes, so each needs a new version number. To make a pre-release the final one, edit it
+on GitHub and untick "Set as a pre-release".
 
 The app shows the same version number. Its version code is the workflow's run number, so each build
 installs over the one before.
