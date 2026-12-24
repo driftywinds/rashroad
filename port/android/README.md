@@ -28,7 +28,7 @@ port/android/
 Provenance: `org/libsdl/app/*.java`, `res/`, `gradlew*`, `gradle-wrapper.jar` and
 `proguard-rules.pro` are copied byte-for-byte from the official SDL **3.4.22** source
 release (`https://github.com/libsdl-org/SDL/releases/download/release-3.4.22/SDL3-3.4.22.tar.gz`,
-15,668,511 bytes, SHA-256 `60311D7EB782BA4DB8D8CF29C01C25E04071973A464A31DD96016DCDBE3EC9427`),
+15,668,511 bytes, SHA-256 `60311D7EB782BA4DB8DCF29C01C25E04071973A464A31DD96016DCDBE3EC9427`),
 the same version as `port/third_party/SDL3-3.4.22`. `build_android.ps1` downloads and
 hash-checks that tarball into `third_party/SDL3-3.4.22/` when it is missing, so CMake can
 `add_subdirectory` the real SDL3 sources.

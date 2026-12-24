@@ -20,7 +20,7 @@ $requiredPackages = @(
 $installList = @('cmdline-tools;latest', 'platform-tools') + $requiredPackages
 $sdlVersion = '3.4.22'
 $sdlUrl = "https://github.com/libsdl-org/SDL/releases/download/release-$sdlVersion/SDL3-$sdlVersion.tar.gz"
-$sdlSha256 = '60311D7EB782BA4DB8D8CF29C01C25E04071973A464A31DD96016DCDBE3EC9427'
+$sdlSha256 = '60311D7EB782BA4DB8DCF29C01C25E04071973A464A31DD96016DCDBE3EC9427'
 $sdlDir = Join-Path $projectDir "third_party\SDL3-$sdlVersion"
 
 function Find-Jdk([string]$requested) {
