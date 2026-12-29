@@ -33,6 +33,7 @@ public class RoadRashActivity extends SDLActivity {
     private static final String PREF_NO_VIDEOS = "no_videos";
     private static final int MAX_SHARED_LOG = 60_000;
     private static volatile boolean sImportRunning = false;
+    private static volatile boolean sGameStarted = false;
     private boolean mNativeReady = false;
 
     @Override
@@ -57,7 +58,7 @@ public class RoadRashActivity extends SDLActivity {
             if (!AssetImporter.hasVideos(getFilesDir()) && !videosDeclined()) {
                 offerVideos(null);
             } else {
-                nativeSetDataReady(); // the game waits for this in android_main.c
+                startGame(); // the game waits for this in android_main.c
             }
         } else if (!sImportRunning) {
             offerImport(null);
@@ -168,7 +169,7 @@ public class RoadRashActivity extends SDLActivity {
             })
             .setNegativeButton(R.string.videos_skip, (dialog, which) -> {
                 setVideosDeclined(true);
-                nativeSetDataReady();
+                startGame();
             })
             .show();
     }
@@ -290,7 +291,7 @@ public class RoadRashActivity extends SDLActivity {
                         appContext.getFilesDir(), withVideos);
                 Log.i(TAG, "imported " + copied + " files");
                 sImportRunning = false;
-                nativeSetDataReady();
+                startGame();
                 runOnUiThread(() -> {
                     closeQuietly(progress);
                     if (!AssetImporter.hasVideos(appContext.getFilesDir())) {
@@ -314,6 +315,23 @@ public class RoadRashActivity extends SDLActivity {
     private void closeQuietly(AlertDialog dialog) {
         if (!isDestroyed() && dialog.isShowing()) {
             dialog.dismiss();
+        }
+    }
+
+    private static void startGame() {
+        sGameStarted = true;
+        nativeSetDataReady();
+    }
+
+    /**
+     * Android may destroy the activity but keep the process, and would start the next one in it. The game
+     * cannot start twice in one process (its memory is as the last run left it): the screen would stay black.
+     */
+    @Override
+    protected void onDestroy() {
+        super.onDestroy(); // tells the game to quit and waits up to a second for it
+        if (sGameStarted) {
+            android.os.Process.killProcess(android.os.Process.myPid());
         }
     }
 

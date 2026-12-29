@@ -68,7 +68,7 @@ target_compile_options(main PRIVATE
 target_compile_definitions(main PRIVATE _POSIX_C_SOURCE=200809L)
 # 16 KB page-size devices: 4 KB-aligned ELF LOAD segments fail to load on Android 15+ 16 KB kernels.
 target_link_options(main PRIVATE "-Wl,-z,max-page-size=16384" "-Wl,-z,common-page-size=16384")
-target_link_libraries(main PRIVATE SDL3::SDL3 log)
+target_link_libraries(main PRIVATE SDL3::SDL3 log EGL)
 
 # SDL3-shared is built by SDL's own CMake; ask for the same 16 KB alignment explicitly
 # (NDK r28 already defaults to it, this keeps older/newer NDKs consistent).

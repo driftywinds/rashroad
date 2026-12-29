@@ -141,6 +141,30 @@ int rr_android_wait_for_data(void)
     return 1;
 }
 
+/* On the SDL thread, which SDL stops right after the background events. The game's clock stops with it, so a
+ * race goes on where it was instead of jumping ahead by the time spent in another app. */
+static bool SDLCALL lifecycle_watch(void *user, SDL_Event *e)
+{
+    static int away;
+    (void)user;
+    if (e->type == SDL_EVENT_WILL_ENTER_BACKGROUND && !away) {
+        away = 1;
+        fprintf(stderr, "[android] in the background\n");
+        hle_clock_freeze(1);
+    } else if (away && (e->type == SDL_EVENT_DID_ENTER_FOREGROUND || e->type == SDL_EVENT_TERMINATING
+                        || e->type == SDL_EVENT_QUIT)) { /* leaving the game needs the clock */
+        away = 0;
+        hle_clock_freeze(0);
+        fprintf(stderr, "[android] back on the screen\n");
+    }
+    return true;
+}
+
+void rr_android_watch_lifecycle(void)
+{
+    SDL_AddEventWatch(lifecycle_watch, NULL);
+}
+
 /* The runtime reports to stderr, which Android discards. Keep it in filesDir/log.txt; the
  * activity offers to share the previous one (log_previous.txt) after a crash. */
 void rr_android_open_log(void)

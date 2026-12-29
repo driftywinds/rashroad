@@ -77,6 +77,10 @@ modified by the Android work.
   (which loads the libraries). If the minimal data set is missing, an AlertDialog offers
   the SAF folder picker; `AssetImporter` copies on a background thread into
   `filesDir/gamedata` (of the clips only `VIDEO/*.AVI`; manuals and Steam files skipped).
+- Leaving and returning: SDL stops the game's thread while the app is away. `lifecycle_watch` (`android_app.c`) stops
+  the game's clock with it; `platform/video_sdl3.c` draws nothing meanwhile, redraws the last frame on return, makes
+  a new renderer when the graphics context was lost, and moves the context to the window's new surface when SDL did
+  not (a quick pause and resume cancel each other in SDL). `onDestroy` ends the process: the game cannot start twice in one.
 - `onPause`: `nativeSetPaused(true)` **before** `super.onPause()` → lock-free atomic flag,
   `rr_audio_set_suspended(1)` (SDL_PauseAudioStreamDevice; pump/render/MIDI callbacks
   gated) and `rr_winmm_timer_set_paused(1)` (timer thread stops firing; deadlines shifted on

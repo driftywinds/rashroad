@@ -202,7 +202,10 @@ static int timer_thread_main(void *arg)
                 uint64_t next_ns = 0;
                 have = 0;
                 if (timer_earliest(&next_ns) >= 0) {
-                    rr_cond_wait_until_ns(g_cond, g_mutex, next_ns);
+                    /* The game's clock is behind the host's once it has been frozen. */
+                    uint64_t now_ns = timer_now_ns();
+                    rr_cond_wait_until_ns(g_cond, g_mutex,
+                                          rr_platform_mono_ns() + (next_ns > now_ns ? next_ns - now_ns : 0u));
                 } else {
                     rr_cond_wait(g_cond, g_mutex);
                 }

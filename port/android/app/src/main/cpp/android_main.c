@@ -14,6 +14,7 @@ extern const char *rr_android_prepare_main(void);
 extern int rr_android_wait_for_data(void);
 extern void rr_android_open_log(void);
 extern void rr_android_install_soundfont(void);
+extern void rr_android_watch_lifecycle(void);
 
 int main(int argc, char *argv[])
 {
@@ -36,6 +37,7 @@ int main(int argc, char *argv[])
     pe = rr_android_prepare_main(); /* the import may have brought another spelling of the name */
     rr_android_open_log();
     rr_android_install_soundfont();
+    rr_android_watch_lifecycle();
     SDL_Log("RoadRash: loading PE image %s", pe);
     args[0] = (char *)"RoadRash95.exe";
     args[1] = (char *)pe;

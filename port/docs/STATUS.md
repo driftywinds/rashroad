@@ -1,4 +1,4 @@
-# Status (2026-12-29, v1.2.0)
+# Status (2026-12-29, v1.2.1)
 
 "Checked" means seen in a scripted run or a test on Windows x64. Older notes in `docs/hle/` describe
 earlier states; where they disagree, this file is current.
@@ -23,6 +23,8 @@ earlier states; where they disagree, this file is current.
 - Save Game: asks for a name the first time, afterwards writes the same file; both show "Game saved: ...".
 - Widescreen at 1600x720: all five tracks raced or ridden by the demo for about 30 s each, and switched off and on
   during a race. No holes at the sides, road and dash in the middle. With it off the picture is the original one.
+- Leaving the app and coming back (`tools/driver/away.txt`): a menu that stands still is drawn again, a race goes
+  on, and both survive a lost graphics device. The PC run plays these events; Android's own part is below.
 - The game without a `VIDEO` folder: menus and a race run, clips are simply left out.
 - Test suites: kernel, audio, user32 (`tests/hle`, `tests/audio`, `tests/video`).
 
@@ -30,6 +32,9 @@ earlier states; where they disagree, this file is current.
 - A rare freeze during a race, seen once on Windows (picture stopped after 92 s, no crash). Probable cause, now
   fixed: the clock in `platform/os_win32.c` and `thread.c` overflowed and jumped back to zero every 1845 s of
   PC uptime. The jump is certain; that it caused this freeze is not proven. Android never had it.
+- On a phone: switching away and back since v1.2.1. `follow_surface` (`platform/video_sdl3.c`), the stopped clock
+  (`android_app.c`) and the ending of the process with the activity exist only in the Android build. If the screen
+  still stays black, `log.txt` in the app's files tells which of these ran.
 - Widescreen on a phone; its cost in frame rate; a whole race; Mano-a-Mano.
 - Export saves, on a phone and on a PC.
 - On a phone: the on-screen keyboard, the system file chooser for Load Game and `SaveProvider`, the touch layout

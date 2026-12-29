@@ -85,8 +85,13 @@ uint64_t hle_mono_ns(void)
         }
     }
 }
+/* Nests: the options panel and the Android background may both hold it. The game's main thread only. */
 void hle_clock_freeze(int on)
 {
+    static int depth;
+    if (on ? depth++ != 0 : depth == 0 || --depth != 0) {
+        return;
+    }
     if (on && !g_clock_frozen) {
         g_clock_frozen = hle_mono_ns();
     } else if (!on && g_clock_frozen) {

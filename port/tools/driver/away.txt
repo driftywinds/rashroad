@@ -1,0 +1,24 @@
+# leaves the app and comes back, in a menu and in a race; loses the graphics device: RR_TOUCH=1 RR_WINDOW_SIZE=1600x720
+6000 key down 32
+6100 key up 32
+0 text Electronic Arts
+800 key down 32
+900 key up 32
+4000 app away
+7000 app back
+10000 app reset
+13000 key down 32
+13100 key up 32
+16000 mouse move 60 431
+17000 mouse down 0
+17250 mouse up 0
+21000 mouse down 0
+21250 mouse up 0
+25000 mouse down 0
+25250 mouse up 0
+29000 mouse down 0
+29250 mouse up 0
+34000 key down 87
+44000 app away
+47000 app back
+50000 app reset

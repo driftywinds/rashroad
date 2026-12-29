@@ -15,6 +15,9 @@
 
 #ifndef RR_HLE_NO_SDL
 #include <SDL3/SDL.h>
+#ifdef __ANDROID__
+#include <EGL/egl.h>
+#endif
 #endif
 
 static int v_w;
@@ -40,6 +43,8 @@ static int v_texw;
 static int v_texh;
 static float v_dst_x, v_dst_y, v_dst_w, v_dst_h; /* render-output pixels */
 static int v_out_w = 1, v_out_h = 1;
+static int v_away;   /* the app is in the background: there may be no surface to draw on */
+static int v_redraw; /* the window lost its picture; a game screen that stands still is not drawn again by the game */
 
 /* ---- automated input script / periodic frame dumps (integration driver) ---------- */
 #define VSCRIPT_MAX 512
@@ -102,6 +107,8 @@ static void dump_tick(void)
 }
 
 static void script_mouse(int kind, int x, int y);
+static void script_app(const char *what);
+static void render_shot(void);
 static void vscript_tick(void)
 {
     unsigned long long t;
@@ -152,6 +159,9 @@ static void vscript_tick(void)
                     e->kind = 8; e->a = (int)strtoul(w2, NULL, 16); e->b = n1;
                 } else if (strcmp(w1, "char") == 0) { /* <ms> char <code>: typed text */
                     e->kind = 9; e->a = atoi(w2);
+                } else if (strcmp(w1, "app") == 0) { /* <ms> app away|back|reset: what Android does to the app */
+                    e->kind = 15;
+                    snprintf(e->text, sizeof e->text, "%s", w2);
                 } else if (strcmp(w1, "quit") == 0) {
                     e->kind = 6;
                 } else {
@@ -217,6 +227,10 @@ static void vscript_tick(void)
         case 14:
             fprintf(stderr, "[rr-input] t=%llu window mouse %d %d %d\n", t, e->kind - 12, e->a, e->b);
             script_mouse(e->kind - 12, e->a, e->b);
+            continue;
+        case 15:
+            fprintf(stderr, "[rr-input] t=%llu app %s\n", t, e->text);
+            script_app(e->text);
             continue;
         case 9:
             ev.type = RR_VEVT_CHAR; ev.key = e->a;
@@ -761,10 +775,85 @@ static int options_mouse(const SDL_Event *e)
     return options_pointer(motion ? RR_TOUCH_MOVE : down ? RR_TOUCH_DOWN : RR_TOUCH_UP, MOUSE_ID, x, y);
 }
 
+/* ---- the app leaves the screen and comes back ------------------------------------- */
+
+static int make_renderer(void)
+{
+    if (!v_renderer) {
+        v_renderer = SDL_CreateRenderer(v_window, NULL);
+        if (!v_renderer) {
+            fprintf(stderr, "SDL3 create renderer failed: %s\n", SDL_GetError());
+        }
+    }
+    return v_renderer != NULL;
+}
+
+static void drop_renderer(void)
+{
+    rr_options_forget_renderer();
+    if (v_texture) {
+        SDL_DestroyTexture(v_texture);
+        v_texture = NULL;
+    }
+    v_texw = 0;
+    v_texh = 0;
+    if (v_renderer) {
+        SDL_DestroyRenderer(v_renderer);
+        v_renderer = NULL;
+    }
+}
+
+/* A watch, because SDL stops this thread as soon as it has queued the background events. */
+static bool SDLCALL app_event_watch(void *user, SDL_Event *e)
+{
+    (void)user;
+    if (e->type == SDL_EVENT_WILL_ENTER_BACKGROUND) {
+        v_away = 1;
+    } else if (e->type == SDL_EVENT_DID_ENTER_FOREGROUND) {
+        v_away = 0;
+        v_redraw = 1;
+    }
+    return true;
+}
+
+/* Android replaces the window's surface while the app is away. SDL moves its GL context to the new one when it
+ * handles the pause and the resume, but the two cancel each other when this thread did not look at events in
+ * between. The context then stays on the destroyed surface and the screen black for good. Letting go of the
+ * context makes the renderer take it again, with the current surface. */
+static void follow_surface(void)
+{
+#ifdef __ANDROID__
+    void *surface;
+    int vsync = 0;
+    if (v_away || !v_renderer || !SDL_GL_GetCurrentContext()) {
+        return;
+    }
+    surface = SDL_GetPointerProperty(SDL_GetWindowProperties(v_window), SDL_PROP_WINDOW_ANDROID_SURFACE_POINTER, NULL);
+    if (!surface || surface == (void *)eglGetCurrentSurface(EGL_DRAW)) {
+        return;
+    }
+    fprintf(stderr, "[rr-video] the window has a new surface\n");
+    SDL_GetRenderVSync(v_renderer, &vsync);
+    SDL_GL_MakeCurrent(v_window, NULL);
+    SDL_SetRenderVSync(v_renderer, vsync); /* belongs to the surface */
+    v_redraw = 1;
+#endif
+}
+
 static void sdl_handle_event(const SDL_Event *e)
 {
     RrVideoEvent ev;
     memset(&ev, 0, sizeof(ev));
+    if (e->type == SDL_EVENT_RENDER_DEVICE_RESET || e->type == SDL_EVENT_RENDER_DEVICE_LOST) {
+        fprintf(stderr, "[rr-video] graphics device lost: new renderer\n");
+        drop_renderer(); /* its textures are gone too; the next refresh makes new ones */
+        v_redraw = 1;
+        return;
+    }
+    if (e->type == SDL_EVENT_WINDOW_EXPOSED || e->type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED) {
+        v_redraw = 1;
+        return;
+    }
     if (options_mouse(e)) {
         return;
     }
@@ -896,6 +985,28 @@ static void script_mouse(int kind, int x, int y)
     sdl_handle_event(&e);
 }
 
+static void script_app(const char *what)
+{
+    SDL_Event e;
+    if (!v_window) {
+        return;
+    }
+    memset(&e, 0, sizeof(e));
+    if (strcmp(what, "reset") == 0) {
+        e.type = SDL_EVENT_RENDER_DEVICE_RESET;
+        sdl_handle_event(&e);
+        return;
+    }
+    e.type = strcmp(what, "away") == 0 ? SDL_EVENT_WILL_ENTER_BACKGROUND : SDL_EVENT_DID_ENTER_FOREGROUND;
+    app_event_watch(NULL, &e);
+    if (v_away && v_renderer) { /* Android's new surface is black */
+        SDL_SetRenderDrawColor(v_renderer, 0, 0, 0, 255);
+        SDL_RenderClear(v_renderer);
+        render_shot();
+        SDL_RenderPresent(v_renderer);
+    }
+}
+
 void rr_video_pump(void)
 {
     SDL_Event e;
@@ -911,8 +1022,10 @@ void rr_video_pump(void)
         }
         sdl_handle_event(&e);
     }
+    follow_surface();
     /* A menu may not draw again by itself. */
-    if (rr_options_take_dirty() || options_alpha() != v_button_alpha) {
+    if (!v_away && (rr_options_take_dirty() || v_redraw || options_alpha() != v_button_alpha)) {
+        v_redraw = 0;
         shape_window();
         rr_video_refresh();
     }
@@ -947,13 +1060,13 @@ static int sdl_create_window(void)
         fprintf(stderr, "SDL3 create window failed: %s\n", SDL_GetError());
         return 0;
     }
-    v_renderer = SDL_CreateRenderer(v_window, NULL);
-    if (!v_renderer) {
-        fprintf(stderr, "SDL3 create renderer failed: %s\n", SDL_GetError());
+    if (!make_renderer()) {
         SDL_DestroyWindow(v_window);
         v_window = NULL;
         return 0;
     }
+    SDL_RemoveEventWatch(app_event_watch, NULL);
+    SDL_AddEventWatch(app_event_watch, NULL);
 #ifndef __ANDROID__ /* text input would open the on-screen keyboard; see rr_video_text_input */
     v_wide = -1;
     shape_window();
@@ -1013,6 +1126,17 @@ static void sdl_compute_destination(int ow, int oh)
     v_dst_y = ((float)oh - v_dst_h) * 0.5f;
 }
 
+/* RR_RENDER_SHOT=<file>: test aid, what the player sees, controls included. */
+static void render_shot(void)
+{
+    const char *path = getenv("RR_RENDER_SHOT");
+    SDL_Surface *shot = path ? SDL_RenderReadPixels(v_renderer, NULL) : NULL;
+    if (shot) {
+        SDL_SaveBMP(shot, path);
+        SDL_DestroySurface(shot);
+    }
+}
+
 int rr_video_refresh(void)
 {
     SDL_FRect src;
@@ -1023,6 +1147,9 @@ int rr_video_refresh(void)
     int w = v_fw + 2 * m;
     int y;
     if (v_headless || !v_window || !v_frame || v_fw <= 0 || v_fh <= 0) {
+        return 0;
+    }
+    if (v_away || !make_renderer()) { /* the frame is kept and shown on return */
         return 0;
     }
     if (!SDL_GetCurrentRenderOutputSize(v_renderer, &ow, &oh) || ow <= 0 || oh <= 0) {
@@ -1063,13 +1190,7 @@ int rr_video_refresh(void)
     dst.y = v_dst_y;
     SDL_RenderTexture(v_renderer, v_texture, &src, &dst);
     overlay_draw();
-    if (getenv("RR_RENDER_SHOT")) { /* test aid: what the player sees, controls included */
-        SDL_Surface *shot = SDL_RenderReadPixels(v_renderer, NULL);
-        if (shot) {
-            SDL_SaveBMP(shot, getenv("RR_RENDER_SHOT"));
-            SDL_DestroySurface(shot);
-        }
-    }
+    render_shot();
     SDL_RenderPresent(v_renderer);
     return 1;
 }
@@ -1221,21 +1342,11 @@ int rr_video_height(void)
 void rr_video_close(void)
 {
 #ifndef RR_HLE_NO_SDL
-    rr_options_forget_renderer();
-    if (v_texture) {
-        SDL_DestroyTexture(v_texture);
-        v_texture = NULL;
-    }
-    if (v_renderer) {
-        SDL_DestroyRenderer(v_renderer);
-        v_renderer = NULL;
-    }
+    drop_renderer();
     if (v_window) {
         SDL_DestroyWindow(v_window);
         v_window = NULL;
     }
-    v_texw = 0;
-    v_texh = 0;
 #endif
     free(v_frame);
     v_frame = NULL;
