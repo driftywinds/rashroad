@@ -230,6 +230,8 @@ static uint32_t g_call_target[32];
 static uint32_t g_call_count;
 static RR_THREAD_LOCAL uint32_t t_last_call_site;
 
+void (*g_rr_call_hook)(uint32_t target);
+
 void rr_trace_call(uint32_t site, uint32_t target)
 {
     static int verbose = -1;
@@ -277,6 +279,9 @@ void rr_trace_call(uint32_t site, uint32_t target)
     g_call_target[slot] = target;
     g_call_count++;
     t_last_call_site = site;
+    if (target - 0x440000u < 0x30000u && g_rr_call_hook) {
+        g_rr_call_hook(target);
+    }
 }
 
 void rr_watch_hit(uint32_t addr)

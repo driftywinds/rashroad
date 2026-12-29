@@ -8,6 +8,7 @@
 #include "video.h"
 #include "touch.h"
 #include "options.h"
+#include "style.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -592,6 +593,11 @@ static void touch_key(int vk, int down)
     push_event(&ev);
 }
 
+/* ---- widescreen races: columns the game drew left and right of its picture --------- */
+static uint8_t *v_sides;        /* per row: left columns, right columns; RGBA */
+static size_t v_sides_size;
+static int v_side_margin;
+
 /* ---- the port's options button and panel ------------------------------------------- */
 #define MOUSE_ID UINT64_MAX
 #define BUTTON_SHOW_MS 3000u
@@ -675,6 +681,7 @@ static void overlay_draw(void)
         left = safe.x * v_out_w / w;
         right = (w - safe.x - safe.w) * v_out_w / w;
     }
+    rr_style_prepare(v_renderer, v_out_h);
     v_button_alpha = options_alpha();
     rr_options_layout(v_out_w, v_out_h, left, right, v_button_alpha, touch_enabled()); /* reads the settings first */
     rr_touch_layout(v_out_w, v_out_h, left, right);
@@ -955,27 +962,34 @@ static int sdl_create_window(void)
     return 1;
 }
 
-static int sdl_ensure_texture(void)
+static int sdl_ensure_texture(int w, int h)
 {
     if (!v_window) {
         return 0;
     }
-    if (v_texture && v_texw == v_fw && v_texh == v_fh) {
+    if (v_texture && v_texw == w && v_texh == h) {
         return 1;
     }
     if (v_texture) {
         SDL_DestroyTexture(v_texture);
         v_texture = NULL;
     }
-    v_texture = SDL_CreateTexture(v_renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STREAMING, v_fw, v_fh);
+    v_texture = SDL_CreateTexture(v_renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STREAMING, w, h);
     if (!v_texture) {
         fprintf(stderr, "SDL3 create texture failed: %s\n", SDL_GetError());
         return 0;
     }
-    v_texw = v_fw;
-    v_texh = v_fh;
+    v_texw = w;
+    v_texh = h;
     SDL_SetTextureBlendMode(v_texture, SDL_BLENDMODE_NONE);
     return 1;
+}
+
+/* The side columns belong to the last frame of a race that ran in this window size. */
+static int sides_shown(void)
+{
+    return v_in_race && v_side_margin && v_fw == 640 && v_fh == 480
+                   && rr_options_get(RR_OPT_WIDESCREEN) ? v_side_margin : 0;
 }
 
 static void sdl_compute_destination(int ow, int oh)
@@ -983,19 +997,13 @@ static void sdl_compute_destination(int ow, int oh)
     float sx = (float)ow / (float)v_fw;
     float sy = (float)oh / (float)v_fh;
     float s = sx < sy ? sx : sy;
-    if (rr_options_get(RR_OPT_WIDESCREEN)) { /* the same picture, stretched over everything */
-        SDL_SetTextureScaleMode(v_texture, SDL_SCALEMODE_LINEAR);
-        v_dst_x = 0.0f;
-        v_dst_y = 0.0f;
-        v_dst_w = (float)ow;
-        v_dst_h = (float)oh;
-        return;
-    }
 #ifdef __ANDROID__
     SDL_SetTextureScaleMode(v_texture, SDL_SCALEMODE_LINEAR);
 #else
     SDL_SetTextureScaleMode(v_texture, SDL_SCALEMODE_NEAREST);
-    if (s >= 1.0f) {
+    if (rr_options_get(RR_OPT_WIDESCREEN)) { /* races fill the window, so nothing may change the size */
+        SDL_SetTextureScaleMode(v_texture, SDL_SCALEMODE_LINEAR);
+    } else if (s >= 1.0f) {
         s = (float)(int)s; /* prefer whole-pixel upscaling when possible */
     }
 #endif
@@ -1011,7 +1019,10 @@ int rr_video_refresh(void)
     SDL_FRect dst;
     int ow = 0;
     int oh = 0;
-    if (v_headless || !v_window || !v_texture || !v_frame || v_fw <= 0 || v_fh <= 0) {
+    int m = sides_shown();
+    int w = v_fw + 2 * m;
+    int y;
+    if (v_headless || !v_window || !v_frame || v_fw <= 0 || v_fh <= 0) {
         return 0;
     }
     if (!SDL_GetCurrentRenderOutputSize(v_renderer, &ow, &oh) || ow <= 0 || oh <= 0) {
@@ -1019,20 +1030,37 @@ int rr_video_refresh(void)
     }
     v_out_w = ow;
     v_out_h = oh;
+    if (!sdl_ensure_texture(w, v_fh)) {
+        return 0;
+    }
     sdl_compute_destination(ow, oh);
-    if (!SDL_UpdateTexture(v_texture, NULL, v_frame, v_fw * 4)) {
+    if (m) {
+        uint8_t *all;
+        int pitch;
+        if (!SDL_LockTexture(v_texture, NULL, (void **)&all, &pitch)) {
+            return 0;
+        }
+        for (y = 0; y < v_fh; y++) {
+            uint8_t *row = all + (size_t)y * (size_t)pitch;
+            const uint8_t *side = v_sides + (size_t)y * (size_t)m * 8u;
+            memcpy(row, side, (size_t)m * 4u);
+            memcpy(row + (size_t)m * 4u, v_frame + (size_t)y * (size_t)v_fw * 4u, (size_t)v_fw * 4u);
+            memcpy(row + (size_t)(m + v_fw) * 4u, side + (size_t)m * 4u, (size_t)m * 4u);
+        }
+        SDL_UnlockTexture(v_texture);
+    } else if (!SDL_UpdateTexture(v_texture, NULL, v_frame, v_fw * 4)) {
         return 0;
     }
     SDL_SetRenderDrawColor(v_renderer, 0, 0, 0, 255);
     SDL_RenderClear(v_renderer);
     src.x = 0;
     src.y = 0;
-    src.w = (float)v_fw;
+    src.w = (float)w;
     src.h = (float)v_fh;
-    dst.x = v_dst_x;
-    dst.y = v_dst_y;
-    dst.w = v_dst_w;
+    dst.w = v_dst_w * (float)w / (float)v_fw; /* v_dst_* is the place of the game's own columns */
     dst.h = v_dst_h;
+    dst.x = v_dst_x - (dst.w - v_dst_w) * 0.5f;
+    dst.y = v_dst_y;
     SDL_RenderTexture(v_renderer, v_texture, &src, &dst);
     overlay_draw();
     if (getenv("RR_RENDER_SHOT")) { /* test aid: what the player sees, controls included */
@@ -1151,9 +1179,7 @@ int rr_video_present(const uint8_t *pixels, int w, int h, int pitch, int fmt)
     }
     if (!v_headless) {
 #ifndef RR_HLE_NO_SDL
-        if (sdl_ensure_texture()) {
-            rr_video_refresh();
-        }
+        rr_video_refresh();
 #endif
     }
     dump = getenv("RR_VIDEO_DUMP");
@@ -1276,6 +1302,59 @@ void rr_video_set_title(const char *title)
     if (v_window) {
         SDL_SetWindowTitle(v_window, v_title);
     }
+#endif
+}
+
+int rr_video_wide_margin(void)
+{
+#ifndef RR_HLE_NO_SDL
+    int w = 0;
+    int h = 0;
+    int m;
+    if (v_headless || !v_window || !v_in_race || !rr_options_get(RR_OPT_WIDESCREEN)
+        || !SDL_GetCurrentRenderOutputSize(v_renderer, &w, &h) || w <= 0 || h <= 0) {
+        return 0;
+    }
+    m = (int)(((long long)w * 480 / h - 640 + 3) / 4 * 2); /* even; the last column may be cut */
+    return m > 0 ? m : 0;
+#else
+    return 0;
+#endif
+}
+
+void rr_video_sides(const uint8_t *pixels, int pitch, int w, int h, int margin, const uint8_t *palette)
+{
+#ifndef RR_HLE_NO_SDL
+    size_t need = (size_t)margin * (size_t)h * 8u;
+    uint8_t *to;
+    int x;
+    int y;
+    if (need > v_sides_size) {
+        to = (uint8_t *)realloc(v_sides, need);
+        if (!to) {
+            margin = 0;
+        } else {
+            v_sides = to;
+            v_sides_size = need;
+        }
+    }
+    v_side_margin = margin;
+    for (y = 0, to = v_sides; margin && y < h; y++) {
+        const uint8_t *row = pixels + (ptrdiff_t)y * pitch;
+        for (x = -margin; x < w + margin; x++, to += 4) {
+            const uint8_t *rgb;
+            if (x == 0) {
+                x = w;
+            }
+            rgb = palette + (size_t)row[x] * 4u;
+            to[0] = rgb[0];
+            to[1] = rgb[1];
+            to[2] = rgb[2];
+            to[3] = 255;
+        }
+    }
+#else
+    (void)pixels, (void)pitch, (void)w, (void)h, (void)margin, (void)palette;
 #endif
 }
 

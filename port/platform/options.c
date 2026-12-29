@@ -8,11 +8,9 @@
 #include "../hle/hle.h"
 #include "../hle/api.h"
 #include "../hle/audio_mix.h"
-#include "../third_party/stb/stb_truetype.h"
+#include "style.h"
 
-extern const unsigned char gdi_font_roboto_condensed_bold[];
-
-typedef enum { KIND_TOGGLE, KIND_PAGE, KIND_SLIDER } Kind;
+typedef enum { KIND_TOGGLE, KIND_PAGE, KIND_SLIDER, KIND_EXPORT } Kind;
 enum { PAGE_MAIN, PAGE_VOLUME, PAGE_TOUCH };
 
 typedef struct {
@@ -25,9 +23,14 @@ typedef struct {
 } Row;
 
 static Row g_rows[RR_OPT_COUNT] = {
-    { "widescreen", "Widescreen", "Stretch the picture to fill the whole screen", PAGE_MAIN, KIND_TOGGLE, 0 },
+    { "widescreen", "Widescreen", "Races show more of the roadside. Experimental.", PAGE_MAIN, KIND_TOGGLE, 0 },
     { NULL, "Volume", "Master, music and game sounds", PAGE_MAIN, KIND_PAGE, PAGE_VOLUME },
     { NULL, "Customise touch controls", "Move the race buttons and change their size", PAGE_MAIN, KIND_PAGE, PAGE_TOUCH },
+#ifdef __ANDROID__
+    { NULL, "Export saves", "Copy your saved games to the Download folder", PAGE_MAIN, KIND_EXPORT, 0 },
+#else
+    { NULL, "Export saves", "Open the folder with your saved games", PAGE_MAIN, KIND_EXPORT, 0 },
+#endif
     { "volume_master", "Master", "", PAGE_VOLUME, KIND_SLIDER, 100 },
     { "volume_music", "Music", "", PAGE_VOLUME, KIND_SLIDER, 100 },
     { "volume_sounds", "Game sounds", "", PAGE_VOLUME, KIND_SLIDER, 100 },
@@ -43,7 +46,7 @@ static Row g_rows[RR_OPT_COUNT] = {
 enum { HIT_NONE = -1, HIT_OUTSIDE = -2, HIT_PANEL = -3, HIT_DONE = -4, HIT_BACK = -5, /* 0.. = row */
        HIT_RESET = -6, HIT_SIZE = -7, HIT_ALL = -8, HIT_BUTTON = -100 /* and below: touch control n = HIT_BUTTON - hit */ };
 
-typedef struct { float x, y, w, h; } Box;
+typedef RrBox Box;
 
 static int g_loaded;
 static int g_moved;            /* the player has placed the button */
@@ -70,10 +73,8 @@ static float g_grab_x, g_grab_y; /* from the finger to the centre of what it dra
 static char g_banner[160];
 static Uint64 g_banner_end;    /* 0 = until it is taken away */
 
-static SDL_Texture *g_atlas;
-static int g_atlas_px;
-static stbtt_bakedchar g_glyphs[95];
-#define ATLAS 512
+static int g_sel;              /* the row with the arrow: the one used last */
+static char g_exported[96];    /* what came of the export, instead of the row's hint */
 
 /* ---- settings file ---- */
 static void apply_volume(void)
@@ -201,13 +202,15 @@ static int row_place(int i)
     return n;
 }
 
+/* The page fills the window's height and is as wide as the game's own 4:3 screens. */
 static Box panel_box(void)
 {
     float u = unit();
+    float room = (float)(g_w - g_left - g_right);
     Box b;
-    b.w = 96.0f * u;
-    b.h = (34.0f + 18.0f * (float)row_place(RR_OPT_COUNT)) * u;
-    b.x = (float)g_left + ((float)(g_w - g_left - g_right) - b.w) * 0.5f;
+    b.w = SDL_min(133.0f * u, room);
+    b.h = 100.0f * u;
+    b.x = (float)g_left + (room - b.w) * 0.5f;
     b.y = ((float)g_h - b.h) * 0.5f;
     return b;
 }
@@ -217,29 +220,30 @@ static Box row_box(int i)
     float u = unit();
     Box p = panel_box();
     Box b;
-    b.x = p.x + 4.0f * u;
-    b.y = p.y + (15.0f + 18.0f * (float)row_place(i)) * u;
-    b.w = p.w - 8.0f * u;
-    b.h = 16.0f * u;
+    b.x = p.x + 3.0f * u;
+    b.y = p.y + (26.0f + 14.5f * (float)row_place(i)) * u;
+    b.w = p.w - 6.0f * u;
+    b.h = 13.5f * u;
     return b;
 }
 
+/* The items in the strip at the bottom. */
 static Box done_box(void)
 {
     float u = unit();
     Box p = panel_box();
     Box b;
-    b.w = 26.0f * u;
-    b.h = 11.0f * u;
-    b.x = p.x + p.w - b.w - 4.0f * u;
-    b.y = p.y + p.h - b.h - 4.0f * u;
+    b.w = 30.0f * u;
+    b.h = 12.0f * u;
+    b.x = p.x + p.w - b.w - 3.0f * u;
+    b.y = p.y + p.h - b.h - 1.0f * u;
     return b;
 }
 
 static Box back_box(void)
 {
     Box b = done_box();
-    b.x = panel_box().x + 4.0f * unit();
+    b.x = panel_box().x + 3.0f * unit();
     return b;
 }
 
@@ -247,10 +251,10 @@ static Box track_box(int i)
 {
     float u = unit();
     Box b = row_box(i);
-    b.x += 5.0f * u;
-    b.w -= 10.0f * u;
-    b.y += 10.3f * u;
-    b.h = 1.6f * u;
+    b.x += 8.0f * u;
+    b.w -= 11.0f * u;
+    b.y += 8.6f * u;
+    b.h = 2.6f * u;
     return b;
 }
 
@@ -275,7 +279,7 @@ static Box bar_track(void)
 {
     float u = unit();
     Box p = bar_box();
-    Box b = { p.x + 5.0f * u, p.y + 19.0f * u, p.w - 10.0f * u, 1.6f * u };
+    Box b = { p.x + 5.0f * u, p.y + 17.5f * u, p.w - 10.0f * u, 2.6f * u };
     return b;
 }
 
@@ -370,6 +374,33 @@ static int panel_hit(float x, float y)
 }
 
 /* ---- input ---- */
+static void export_saves(void)
+{
+#ifdef __ANDROID__
+    rr_android_export_saves(g_exported, sizeof g_exported);
+#else
+    char path[1024];
+    char url[1100];
+    char *p;
+    snprintf(path, sizeof path, "%s", hle_preferences_dir());
+    for (p = path; *p; p++) {
+        *p = *p == '\\' ? '/' : *p;
+    }
+    snprintf(url, sizeof url, "file:///%s", path[0] == '/' ? path + 1 : path);
+    snprintf(g_exported, sizeof g_exported, "%s", path[0] && SDL_OpenURL(url)
+             ? "The folder with your saved games is open" : "The folder could not be opened");
+#endif
+}
+
+static void open_page(int page)
+{
+    int i;
+    g_page = page;
+    for (i = 0; i < RR_OPT_COUNT && !row_shown(i, page); i++) {
+    }
+    g_sel = i;
+}
+
 int rr_options_hit(float x, float y)
 {
     float bx;
@@ -397,7 +428,8 @@ int rr_options_is_open(void)
 void rr_options_close(void)
 {
     g_open = 0;
-    g_page = PAGE_MAIN;
+    g_exported[0] = 0;
+    open_page(PAGE_MAIN);
     g_held = 0;
     g_dirty = 1;
 }
@@ -410,7 +442,7 @@ void rr_options_back(void)
         if (g_page == PAGE_TOUCH) {
             rr_touch_edit_cancel();
         }
-        g_page = PAGE_MAIN;
+        open_page(PAGE_MAIN);
         g_held = 0;
         g_dirty = 1;
     }
@@ -453,6 +485,9 @@ int rr_options_pointer(RrTouchKind kind, uint64_t id, float x, float y)
             g_down_x = px;
             g_down_y = py;
             g_dirty = 1;
+            if (g_held_hit >= 0) {
+                g_sel = g_held_hit;
+            }
             if (g_held_hit >= 0 && g_rows[g_held_hit].kind == KIND_SLIDER) {
                 slide(g_held_hit, px);
             } else if (g_open && g_page == PAGE_TOUCH) {
@@ -513,14 +548,16 @@ int rr_options_pointer(RrTouchKind kind, uint64_t id, float x, float y)
             save();
         } else if (!g_open) {
             g_open = 1;
-            g_page = PAGE_MAIN;
+            open_page(PAGE_MAIN);
         } else if (panel_hit(px, py) == g_held_hit) {
             if (g_held_hit >= 0 && g_rows[g_held_hit].kind == KIND_PAGE) {
-                g_page = g_rows[g_held_hit].value;
+                open_page(g_rows[g_held_hit].value);
                 if (g_page == PAGE_TOUCH) {
                     g_marked = -1;
                     rr_touch_edit_begin();
                 }
+            } else if (g_held_hit >= 0 && g_rows[g_held_hit].kind == KIND_EXPORT) {
+                export_saves();
             } else if (g_held_hit >= 0) {
                 g_rows[g_held_hit].value = !g_rows[g_held_hit].value;
                 save();
@@ -534,11 +571,11 @@ int rr_options_pointer(RrTouchKind kind, uint64_t id, float x, float y)
             } else if (g_page == PAGE_TOUCH) {
                 if (g_held_hit == HIT_DONE) {
                     save();
-                    g_page = PAGE_MAIN;
+                    open_page(PAGE_MAIN);
                 } else {
                     g_marked = -1; /* a tap beside everything */
                 }
-            } else if (g_held_hit == HIT_DONE || g_held_hit == HIT_OUTSIDE) {
+            } else if (g_held_hit == HIT_DONE) {
                 rr_options_close();
             }
         }
@@ -546,229 +583,152 @@ int rr_options_pointer(RrTouchKind kind, uint64_t id, float x, float y)
     return 1;
 }
 
-/* ---- drawing ---- */
-#define CORNER 8
-
+/* ---- drawing: like the game's own menus, see style.h ---- */
 static SDL_FColor rgba(float r, float g, float b, float a)
 {
     SDL_FColor c = { r, g, b, a };
     return c;
 }
 
-/* A box with round corners; a radius of half the size makes a disc or a pill. */
-static void fill_round(SDL_Renderer *r, Box b, float rad, SDL_FColor col)
-{
-    SDL_Vertex v[4 * (CORNER + 1) + 1];
-    int idx[4 * (CORNER + 1) * 3];
-    const int n = 4 * (CORNER + 1);
-    int i;
-    int c;
-    memset(v, 0, sizeof v);
-    v[n].position.x = b.x + b.w * 0.5f;
-    v[n].position.y = b.y + b.h * 0.5f;
-    v[n].color = col;
-    for (c = 0; c < 4; c++) { /* bottom right, bottom left, top left, top right */
-        float cx = (c == 0 || c == 3) ? b.x + b.w - rad : b.x + rad;
-        float cy = c < 2 ? b.y + b.h - rad : b.y + rad;
-        for (i = 0; i <= CORNER; i++) {
-            float a = ((float)c + (float)i / (float)CORNER) * SDL_PI_F * 0.5f;
-            SDL_Vertex *p = &v[c * (CORNER + 1) + i];
-            p->position.x = cx + SDL_cosf(a) * rad;
-            p->position.y = cy + SDL_sinf(a) * rad;
-            p->color = col;
-        }
-    }
-    for (i = 0; i < n; i++) {
-        idx[i * 3] = n;
-        idx[i * 3 + 1] = i;
-        idx[i * 3 + 2] = (i + 1) % n;
-    }
-    SDL_RenderGeometry(r, NULL, v, n + 1, idx, n * 3);
-}
-
-static int ensure_font(SDL_Renderer *r, int px)
-{
-    unsigned char *mask;
-    uint32_t *pix;
-    int i;
-    if (g_atlas && g_atlas_px == px) {
-        return 1;
-    }
-    if (g_atlas) {
-        SDL_DestroyTexture(g_atlas);
-        g_atlas = NULL;
-    }
-    mask = (unsigned char *)calloc(1, ATLAS * ATLAS);
-    pix = (uint32_t *)malloc(ATLAS * ATLAS * 4);
-    if (mask && pix) {
-        stbtt_BakeFontBitmap(gdi_font_roboto_condensed_bold, 0, (float)px, mask, ATLAS, ATLAS, 32, 95, g_glyphs);
-        for (i = 0; i < ATLAS * ATLAS; i++) {
-            pix[i] = 0x00ffffffu | (uint32_t)mask[i] << 24;
-        }
-        g_atlas = SDL_CreateTexture(r, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, ATLAS, ATLAS);
-        if (g_atlas) {
-            SDL_UpdateTexture(g_atlas, NULL, pix, ATLAS * 4);
-            SDL_SetTextureBlendMode(g_atlas, SDL_BLENDMODE_BLEND);
-            SDL_SetTextureScaleMode(g_atlas, SDL_SCALEMODE_LINEAR);
-            g_atlas_px = px;
-        }
-    }
-    free(mask);
-    free(pix);
-    return g_atlas != NULL;
-}
-
-static float text_width(const char *s, float scale)
-{
-    float w = 0.0f;
-    for (; *s; s++) {
-        w += g_glyphs[*s - 32].xadvance * scale;
-    }
-    return w;
-}
-
-/* mid: the height of the middle of the capital letters. */
-static void draw_text(SDL_Renderer *r, const char *s, float x, float mid, float size, SDL_FColor col)
-{
-    float scale = size / (float)g_atlas_px;
-    float base = mid + size * 0.30f;
-    SDL_SetTextureColorModFloat(g_atlas, col.r, col.g, col.b);
-    SDL_SetTextureAlphaModFloat(g_atlas, col.a);
-    for (; *s; s++) {
-        const stbtt_bakedchar *g = &g_glyphs[*s - 32];
-        SDL_FRect src = { (float)g->x0, (float)g->y0, (float)(g->x1 - g->x0), (float)(g->y1 - g->y0) };
-        SDL_FRect dst = { x + g->xoff * scale, base + g->yoff * scale, src.w * scale, src.h * scale };
-        SDL_RenderTexture(r, g_atlas, &src, &dst);
-        x += g->xadvance * scale;
-    }
-}
-
+/* A gauge from a bike's dash. */
 static void draw_button(SDL_Renderer *r)
 {
     float x;
     float y;
     float rad;
     float a = g_held ? 1.0f : g_alpha;
-    Box b;
+    float turn = g_held ? 0.6f : -0.7f; /* the needle, from straight up */
+    float dx = SDL_sinf(turn);
+    float dy = -SDL_cosf(turn);
+    SDL_Vertex v[3];
     int i;
     button_place(&x, &y, &rad);
-    b.x = x - rad;
-    b.y = y - rad;
-    b.w = b.h = rad * 2.0f;
-    fill_round(r, b, rad, g_held ? rgba(1.0f, 0.38f, 0.13f, 0.75f) : rgba(0.10f, 0.10f, 0.14f, 0.65f * a));
-    for (i = 0; i < 3; i++) { /* three sliders */
-        static const float knob[3] = { 0.22f, -0.22f, 0.10f };
-        float ly = y + ((float)i - 1.0f) * rad * 0.42f;
-        float t = rad * 0.10f;
-        Box line = { x - rad * 0.52f, ly - t * 0.5f, rad * 1.04f, t };
-        Box dot = { x + knob[i] * rad - rad * 0.13f, ly - rad * 0.13f, rad * 0.26f, rad * 0.26f };
-        fill_round(r, line, t * 0.5f, rgba(1, 1, 1, 0.95f * a));
-        fill_round(r, dot, rad * 0.13f, rgba(1, 1, 1, 0.95f * a));
+    rr_style_disc(r, x, y, rad, rgba(0.05f, 0.04f, 0.05f, 0.9f * a));
+    rr_style_ring(r, x, y, rad * 0.94f, rad * 0.05f, rgba(0.45f, 0.42f, 0.38f, a));
+    rr_style_disc(r, x, y, rad * 0.80f, rgba(0.91f, 0.87f, 0.73f, a));
+    for (i = -3; i <= 3; i++) {
+        float t = (float)i * 0.62f;
+        float s = SDL_sinf(t);
+        float c = -SDL_cosf(t);
+        rr_style_disc(r, x + s * rad * 0.64f, y + c * rad * 0.64f, rad * 0.055f,
+                      i == 3 ? rgba(0.75f, 0.10f, 0.05f, a) : rgba(0.12f, 0.10f, 0.10f, a));
     }
+    memset(v, 0, sizeof v);
+    v[0].position.x = x + dx * rad * 0.62f;
+    v[0].position.y = y + dy * rad * 0.62f;
+    v[1].position.x = x - dy * rad * 0.09f - dx * rad * 0.15f;
+    v[1].position.y = y + dx * rad * 0.09f - dy * rad * 0.15f;
+    v[2].position.x = x + dy * rad * 0.09f - dx * rad * 0.15f;
+    v[2].position.y = y - dx * rad * 0.09f - dy * rad * 0.15f;
+    v[0].color = v[1].color = v[2].color = rgba(0.75f, 0.10f, 0.05f, a);
+    SDL_RenderGeometry(r, NULL, v, 3, NULL, 0);
+    rr_style_disc(r, x, y, rad * 0.12f, rgba(0.12f, 0.10f, 0.10f, a));
 }
 
-static const SDL_FColor orange = { 1.0f, 0.38f, 0.13f, 1.0f };
-static const SDL_FColor white = { 0.95f, 0.95f, 0.95f, 1.0f };
-static const SDL_FColor dim = { 0.68f, 0.68f, 0.72f, 1.0f };
-static const SDL_FColor off = { 0.35f, 0.35f, 0.40f, 1.0f };
+/* The game's damage meter: red, yellow and green, dark where it is empty. part = 0..1. */
+static void draw_meter(SDL_Renderer *r, Box t, float part)
+{
+    static const struct { float end; SDL_FColor col; } zone[3] = {
+        { 0.10f, { 0.90f, 0.16f, 0.08f, 1.0f } },
+        { 0.50f, { 0.88f, 0.70f, 0.20f, 1.0f } },
+        { 1.00f, { 0.16f, 0.62f, 0.13f, 1.0f } },
+    };
+    float u = unit();
+    Box edge = { t.x - 0.5f * u, t.y - 0.5f * u, t.w + u, t.h + u };
+    Box knob = { t.x + t.w * part - 0.9f * u, t.y - 1.5f * u, 1.8f * u, t.h + 3.0f * u };
+    Box rim = { knob.x - 0.4f * u, knob.y - 0.4f * u, knob.w + 0.8f * u, knob.h + 0.8f * u };
+    float from = 0.0f;
+    int i;
+    rr_style_rect(r, edge, rgba(0, 0, 0, 0.9f));
+    for (i = 0; i < 3; i++) {
+        Box b = { t.x + t.w * from, t.y, t.w * (zone[i].end - from), t.h };
+        SDL_FColor col = zone[i].col;
+        if (part > from) {
+            Box lit = b;
+            lit.w = t.w * (SDL_min(part, zone[i].end) - from);
+            rr_style_rect(r, lit, col);
+        }
+        col.a = 0.22f;
+        rr_style_rect(r, b, col);
+        from = zone[i].end;
+    }
+    rr_style_rect(r, rim, rgba(0, 0, 0, 0.9f));
+    rr_style_rect(r, knob, rr_mint);
+}
 
 static void draw_row(SDL_Renderer *r, int i)
 {
     const Row *row = &g_rows[i];
     float u = unit();
     Box b = row_box(i);
-    int held = g_held && g_held_hit == i;
-    fill_round(r, b, 2.0f * u, held ? rgba(0.22f, 0.22f, 0.28f, 1.0f) : rgba(0.15f, 0.15f, 0.19f, 1.0f));
-    draw_text(r, row->label, b.x + 3.0f * u, b.y + 5.2f * u, 6.0f * u, white);
-    draw_text(r, row->hint, b.x + 3.0f * u, b.y + 11.4f * u, 4.2f * u, dim);
-    if (row->kind == KIND_TOGGLE) {
-        Box pill = { b.x + b.w - 17.0f * u, b.y + 4.5f * u, 14.0f * u, 7.0f * u };
-        Box knob = { row->value ? pill.x + 7.7f * u : pill.x + 0.7f * u, pill.y + 0.7f * u, 5.6f * u, 5.6f * u };
-        fill_round(r, pill, 3.5f * u, row->value ? orange : off);
-        fill_round(r, knob, 2.8f * u, white);
-    } else if (row->kind == KIND_PAGE) {
-        draw_text(r, ">", b.x + b.w - 7.5f * u, b.y + b.h * 0.5f, 8.0f * u, white);
-    } else {
-        Box t = track_box(i);
-        Box full = t;
-        Box knob = { t.x + t.w * (float)row->value / 100.0f - 2.6f * u, t.y + t.h * 0.5f - 2.6f * u, 5.2f * u, 5.2f * u };
-        char percent[8];
-        full.w = t.w * (float)row->value / 100.0f;
-        fill_round(r, t, t.h * 0.5f, off);
-        if (full.w > full.h) {
-            fill_round(r, full, full.h * 0.5f, orange);
-        }
-        fill_round(r, knob, 2.6f * u, white);
-        snprintf(percent, sizeof percent, "%d%%", row->value);
-        draw_text(r, percent, b.x + b.w - 3.0f * u - text_width(percent, 5.0f * u / (float)g_atlas_px),
-                  b.y + 5.2f * u, 5.0f * u, dim);
+    int sel = g_sel == i;
+    const SDL_FColor col = sel ? rr_yellow : rr_mint;
+    const char *hint = row->kind == KIND_EXPORT && g_exported[0] ? g_exported : row->hint;
+    char value[8] = "";
+    rr_style_rect(r, b, rgba(0, 0, 0, g_held && g_held_hit == i ? 0.62f : 0.38f));
+    if (sel) {
+        rr_style_arrow(r, b.x + 1.8f * u, b.y + 4.4f * u, 4.2f * u);
     }
+    rr_style_text(r, RR_FACE_BOLD, row->label, b.x + 8.0f * u, b.y + 4.4f * u, 7.4f * u, col);
+    if (row->kind == KIND_TOGGLE) {
+        snprintf(value, sizeof value, "%s", row->value ? "On" : "Off");
+    } else if (row->kind == KIND_SLIDER) {
+        snprintf(value, sizeof value, "%d%%", row->value);
+        draw_meter(r, track_box(i), (float)row->value / 100.0f);
+    }
+    rr_style_text(r, RR_FACE_BODY, hint, b.x + 8.0f * u, b.y + 10.0f * u, 5.3f * u, rr_faint);
+    rr_style_text(r, RR_FACE_BOLD, value, b.x + b.w - 3.0f * u - rr_style_width(RR_FACE_BOLD, value, 7.4f * u),
+                  b.y + 4.4f * u, 7.4f * u, row->kind == KIND_TOGGLE && !row->value ? rr_faint : col);
 }
 
-static void draw_push(SDL_Renderer *r, Box b, const char *label, int hit)
+/* An item of a strip, the arrow beside it while it is pressed. */
+static void draw_item(SDL_Renderer *r, Box b, const char *label, int hit)
 {
     float u = unit();
-    fill_round(r, b, 2.0f * u, g_held && g_held_hit == hit ? orange : rgba(0.25f, 0.25f, 0.31f, 1.0f));
-    draw_text(r, label, b.x + (b.w - text_width(label, 5.5f * u / (float)g_atlas_px)) * 0.5f,
-              b.y + b.h * 0.5f, 5.5f * u, white);
+    int held = g_held && g_held_hit == hit;
+    float w = rr_style_width(RR_FACE_BOLD, label, 7.0f * u);
+    float x = b.x + (b.w - w) * 0.5f;
+    if (held) {
+        rr_style_arrow(r, x - 5.4f * u, b.y + b.h * 0.5f, 4.2f * u);
+    }
+    rr_style_text(r, RR_FACE_BOLD, label, x, b.y + b.h * 0.5f, 7.0f * u, held ? rr_yellow : rr_mint);
 }
 
 static void draw_touch_page(SDL_Renderer *r)
 {
     float u = unit();
     Box p = bar_box();
-    Box edge = { p.x - 0.4f * u, p.y - 0.4f * u, p.w + 0.8f * u, p.h + 0.8f * u };
-    Box t = bar_track();
-    Box full = t;
-    Box knob;
-    SDL_FRect all = { 0, 0, (float)g_w, (float)g_h };
+    Box all = { 0, 0, (float)g_w, (float)g_h };
+    Box strip = p;
     int size = rr_touch_size(g_marked);
     char text[64];
-    SDL_SetRenderDrawColor(r, 0, 0, 0, 110);
-    SDL_RenderFillRect(r, &all);
+    rr_style_rect(r, all, rgba(0, 0, 0, 0.45f));
     rr_touch_draw(r, g_marked);
-    SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
-    fill_round(r, edge, 3.4f * u, orange);
-    fill_round(r, p, 3.0f * u, rgba(0.09f, 0.09f, 0.12f, 0.92f));
-    if (!ensure_font(r, (int)SDL_clamp(7.0f * u, 12.0f, 72.0f))) {
-        return;
-    }
-    draw_text(r, "Drag a button to move it. Tap it to size only that one.", p.x + 5.0f * u, p.y + 4.6f * u, 3.7f * u, dim);
+    rr_style_rect(r, p, rgba(0.03f, 0.02f, 0.08f, 0.86f));
+    strip.y = bar_push(0).y;
+    strip.h = p.y + p.h - strip.y;
+    rr_style_rect(r, strip, rgba(0, 0, 0, 0.55f));
+    rr_style_text(r, RR_FACE_BODY, "Drag a button to move it. Tap it to size only that one.",
+                  p.x + 5.0f * u, p.y + 4.2f * u, 4.4f * u, rr_faint);
     snprintf(text, sizeof text, "Size: %s  %d%%", g_marked >= 0 ? rr_touch_name(g_marked) : "all buttons", size);
-    draw_text(r, text, p.x + 5.0f * u, p.y + 11.0f * u, 5.5f * u, white);
+    rr_style_text(r, RR_FACE_BOLD, text, p.x + 5.0f * u, p.y + 10.6f * u, 6.4f * u, rr_yellow);
     if (g_marked >= 0) {
-        draw_push(r, bar_all(), "All", HIT_ALL);
+        draw_item(r, bar_all(), "Size all", HIT_ALL);
     }
-    full.w = t.w * SDL_clamp((float)(size - 50) / 150.0f, 0.0f, 1.0f);
-    fill_round(r, t, t.h * 0.5f, off);
-    if (full.w > full.h) {
-        fill_round(r, full, full.h * 0.5f, orange);
-    }
-    knob.x = t.x + full.w - 2.6f * u;
-    knob.y = t.y + t.h * 0.5f - 2.6f * u;
-    knob.w = knob.h = 5.2f * u;
-    fill_round(r, knob, 2.6f * u, white);
-    draw_push(r, bar_push(0), "RESET", HIT_RESET);
-    draw_push(r, bar_push(1), "CANCEL", HIT_BACK);
-    draw_push(r, bar_push(2), "SAVE", HIT_DONE);
+    draw_meter(r, bar_track(), SDL_clamp((float)(size - 50) / 150.0f, 0.0f, 1.0f));
+    draw_item(r, bar_push(0), "Reset", HIT_RESET);
+    draw_item(r, bar_push(1), "Cancel", HIT_BACK);
+    draw_item(r, bar_push(2), "Save", HIT_DONE);
 }
 
 static void draw_banner(SDL_Renderer *r)
 {
     float u = unit();
-    float size = 5.5f * u;
-    float w;
-    Box b;
-    if (!ensure_font(r, (int)SDL_clamp(7.0f * u, 12.0f, 72.0f))) {
-        return;
-    }
-    w = text_width(g_banner, size / (float)g_atlas_px);
-    b.w = w + 8.0f * u;
-    b.h = 10.0f * u;
-    b.x = ((float)g_w - b.w) * 0.5f;
-    b.y = 2.0f * u;
-    fill_round(r, b, 3.0f * u, rgba(0.09f, 0.09f, 0.12f, 0.94f));
-    draw_text(r, g_banner, b.x + 4.0f * u, b.y + b.h * 0.5f, size, white);
+    float size = 6.5f * u;
+    Box b = { 0.0f, 0.0f, (float)g_w, 10.0f * u };
+    rr_style_rect(r, b, rgba(0, 0, 0, 0.62f));
+    rr_style_text(r, RR_FACE_BOLD, g_banner, ((float)g_w - rr_style_width(RR_FACE_BOLD, g_banner, size)) * 0.5f,
+                  b.h * 0.5f, size, rr_mint);
 }
 
 void rr_options_banner(const char *text, int ms)
@@ -790,27 +750,25 @@ void rr_options_banner(const char *text, int ms)
 
 static void draw_panel(SDL_Renderer *r)
 {
+    const char *title = g_page == PAGE_VOLUME ? "Volume" : "Options";
     float u = unit();
     Box p = panel_box();
-    Box edge = { p.x - 0.4f * u, p.y - 0.4f * u, p.w + 0.8f * u, p.h + 0.8f * u };
-    SDL_FRect all = { 0, 0, (float)g_w, (float)g_h };
+    Box head = { 0.0f, p.y + 9.0f * u, 0.0f, 13.0f * u };
+    Box strip = { 0.0f, done_box().y, (float)g_w, done_box().h };
     int i;
-    SDL_SetRenderDrawColor(r, 0, 0, 0, 150);
-    SDL_RenderFillRect(r, &all);
-    fill_round(r, edge, 3.4f * u, orange);
-    fill_round(r, p, 3.0f * u, rgba(0.09f, 0.09f, 0.12f, 1.0f));
-    if (!ensure_font(r, (int)SDL_clamp(7.0f * u, 12.0f, 72.0f))) {
-        return;
-    }
-    draw_text(r, g_page == PAGE_VOLUME ? "VOLUME" : "OPTIONS", p.x + 6.0f * u, p.y + 8.0f * u, 7.0f * u, orange);
+    rr_style_backdrop(r, g_w, g_h);
+    head.w = p.x + 17.0f * u + rr_style_width(RR_FACE_TITLE, title, 15.0f * u);
+    rr_style_rect(r, head, rgba(0, 0, 0, 0.5f));
+    rr_style_text(r, RR_FACE_TITLE, title, p.x + 8.0f * u, p.y + 12.5f * u, 15.0f * u, rr_orange);
     for (i = 0; i < RR_OPT_COUNT; i++) {
         if (row_shown(i, g_page)) {
             draw_row(r, i);
         }
     }
-    draw_push(r, done_box(), "DONE", HIT_DONE);
+    rr_style_rect(r, strip, rgba(0, 0, 0, 0.55f));
+    draw_item(r, done_box(), "Done", HIT_DONE);
     if (g_page != PAGE_MAIN) {
-        draw_push(r, back_box(), "BACK", HIT_BACK);
+        draw_item(r, back_box(), "Back", HIT_BACK);
     }
 }
 
@@ -825,11 +783,11 @@ void rr_options_draw(SDL_Renderer *r)
     } else if (g_open) {
         draw_panel(r);
     } else {
-        if (g_alpha > 0.0f) {
-            draw_button(r);
-        }
         if (g_banner[0]) {
             draw_banner(r);
+        }
+        if (g_alpha > 0.0f) {
+            draw_button(r);
         }
     }
     SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_NONE);
@@ -837,9 +795,6 @@ void rr_options_draw(SDL_Renderer *r)
 
 void rr_options_forget_renderer(void)
 {
-    if (g_atlas) {
-        SDL_DestroyTexture(g_atlas);
-        g_atlas = NULL;
-    }
+    rr_style_forget();
 }
 #endif

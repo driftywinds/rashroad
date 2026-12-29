@@ -535,13 +535,16 @@ typedef struct UiSaved {
     uint8_t pixels[];
 } UiSaved;
 
-/* Font for the port's own dialogs, made on first use. */
-static uint32_t ui_font(void)
+/* The game's own faces for the port's dialogs, made on first use. */
+static uint32_t ui_font(int face)
 {
-    static uint32_t handle;
+    static const struct { const char *name; int height; } want[3] = {
+        { "Badloc", 50 }, { "Futura Condensed Bold", 25 }, { "Futura Condensed Demi Regular", 24 },
+    };
+    static uint32_t handle[3];
     unsigned i;
-    if (handle && font_from(handle)) {
-        return handle;
+    if (handle[face] && font_from(handle[face])) {
+        return handle[face];
     }
     for (i = 0; i < GDIF_MAX; i++) {
         GdiFont *f = &g_font[i];
@@ -550,14 +553,49 @@ static uint32_t ui_font(void)
             f->in_use = 1;
             f->gen = next_gen(&g_scr_gen_counter);
             f->h = mk_handle(GK_FONT, i, f->gen);
-            f->height = 24;
+            f->height = want[face].height;
             f->weight = 400;
-            snprintf(f->face, sizeof(f->face), "Arial");
-            handle = f->h;
-            return handle;
+            snprintf(f->face, sizeof(f->face), "%s", want[face].name);
+            handle[face] = f->h;
+            return f->h;
         }
     }
     return stock_handle(13);
+}
+
+void gdi_ui_face(int face)
+{
+    g_dc[0].sel_font = ui_font(face);
+}
+
+/* Multiplies the picture by part/256: the translucent boxes of the game's menus. */
+void gdi_ui_shade(int32_t l, int32_t t, int32_t r, int32_t b, int part)
+{
+    int32_t x;
+    int32_t y;
+    l = l < 0 ? 0 : l;
+    t = t < 0 ? 0 : t;
+    r = r > g_scr_w ? g_scr_w : r;
+    b = b > g_scr_h ? g_scr_h : b;
+    for (y = t; y < b; y++) {
+        uint8_t *p = g_mem + g_scr_bits + ((size_t)y * (size_t)g_scr_w + (size_t)(l < r ? l : 0)) * 4u;
+        for (x = l; x < r; x++, p += 4) {
+            p[0] = (uint8_t)(p[0] * part >> 8);
+            p[1] = (uint8_t)(p[1] * part >> 8);
+            p[2] = (uint8_t)(p[2] * part >> 8);
+        }
+    }
+    g_screen_dirty = 1;
+}
+
+/* The picture as it was at gdi_ui_begin. */
+void gdi_ui_restore(const void *saved)
+{
+    const UiSaved *s = (const UiSaved *)saved;
+    if (s && s->bytes == (uint32_t)g_scr_w * (uint32_t)g_scr_h * 4u) {
+        memcpy(g_mem + g_scr_bits, s->pixels, s->bytes);
+        g_screen_dirty = 1;
+    }
 }
 
 void *gdi_ui_begin(void)
@@ -572,7 +610,7 @@ void *gdi_ui_begin(void)
         s->bytes = bytes;
         memcpy(s->pixels, g_mem + g_scr_bits, bytes);
     }
-    g_dc[0].sel_font = ui_font();
+    g_dc[0].sel_font = ui_font(2);
     g_dc[0].clip_on = 0;
     g_dc[0].bk_mode = 1;
     g_dc[0].text_align = 0;

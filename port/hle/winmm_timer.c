@@ -134,6 +134,8 @@ static int timer_earliest(uint64_t *next_ns)
     return best;
 }
 
+static uint32_t g_due_id; /* taken by the timer thread, callback not started yet; 0 = none or killed */
+
 /* Takes the next due event out of the table. Periodic events are re-armed for the next
  * period relative to their scheduled deadline, so late callbacks do not drift or pile up. */
 static int timer_take_due(uint64_t now_ns, RrTimer *job)
@@ -143,6 +145,7 @@ static int timer_take_due(uint64_t now_ns, RrTimer *job)
         return 0;
     }
     *job = g_timers[i];
+    g_due_id = job->id;
     if (g_timers[i].periodic) {
         uint64_t next = g_timers[i].next_ns + g_timers[i].interval_ns;
         while (next <= now_ns) {
@@ -220,7 +223,14 @@ static int timer_thread_main(void *arg)
         args[3] = 0;
         args[4] = 0;
         rr_lock();
-        hle_callback(cpu, job.callback, 5, args);
+        /* The game may have killed the timer and freed what the callback uses while we waited. */
+        rr_mutex_lock(g_mutex);
+        have = g_due_id == job.id;
+        g_due_id = 0;
+        rr_mutex_unlock(g_mutex);
+        if (have) {
+            hle_callback(cpu, job.callback, 5, args);
+        }
         rr_unlock();
     }
     rr_cpu_free(cpu);
@@ -313,6 +323,9 @@ uint32_t rr_winmm_time_kill_event(uint32_t event_id)
     }
     rr_mutex_lock(g_mutex);
     i = timer_find_by_id(event_id);
+    if (g_due_id == event_id) {
+        g_due_id = 0;
+    }
     if (i >= 0) {
         memset(&g_timers[i], 0, sizeof(g_timers[i]));
     }

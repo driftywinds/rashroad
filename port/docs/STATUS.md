@@ -1,4 +1,4 @@
-# Status (2026-12-29, v1.1.0)
+# Status (2026-12-29, v1.2.0)
 
 "Checked" means seen in a scripted run or a test on Windows x64. Older notes in `docs/hle/` describe
 earlier states; where they disagree, this file is current.
@@ -21,6 +21,8 @@ earlier states; where they disagree, this file is current.
 - Customise touch controls (options panel): dragging a button, its size, saving, and the new places in a race.
 - Typing: Restroom > Player Name with keys and characters as an on-screen keyboard sends them, Backspace, Enter.
 - Save Game: asks for a name the first time, afterwards writes the same file; both show "Game saved: ...".
+- Widescreen at 1600x720: all five tracks raced or ridden by the demo for about 30 s each, and switched off and on
+  during a race. No holes at the sides, road and dash in the middle. With it off the picture is the original one.
 - The game without a `VIDEO` folder: menus and a race run, clips are simply left out.
 - Test suites: kernel, audio, user32 (`tests/hle`, `tests/audio`, `tests/video`).
 
@@ -28,6 +30,8 @@ earlier states; where they disagree, this file is current.
 - A rare freeze during a race, seen once on Windows (picture stopped after 92 s, no crash). Probable cause, now
   fixed: the clock in `platform/os_win32.c` and `thread.c` overflowed and jumped back to zero every 1845 s of
   PC uptime. The jump is certain; that it caused this freeze is not proven. Android never had it.
+- Widescreen on a phone; its cost in frame rate; a whole race; Mano-a-Mano.
+- Export saves, on a phone and on a PC.
 - On a phone: the on-screen keyboard, the system file chooser for Load Game and `SaveProvider`, the touch layout
   editor, the options panel, and the "game only / with video clips" choice at the first import.
 - Clips on a phone, including "Add the video clips?" for game files imported earlier; skipping with a gamepad.
@@ -47,7 +51,11 @@ earlier states; where they disagree, this file is current.
 
 ## Options panel
 Drawn over the finished picture; the game's code and data are untouched. To add an option, add a value to
-`RrOption` and a row to `g_rows` in `platform/options.c`. Widescreen stretches the same 4:3 picture.
+`RrOption` and a row to `g_rows` in `platform/options.c`. 
+The panel, the banner and the touch controls are drawn with `platform/style.c`: the game's own fonts (`Text/*.dll`,
+which are TrueType files) and street picture (`Images/Street.rri`, a JPEG), read from the player's game folder when
+needed. None of it is in this repository. Without the files a bundled font and a plain backdrop are used.
+The dialogs in `hle/modal.c` use the same fonts and colours through GDI.
 In a race the game stands still while the panel is open (`hle/options_hold.c` stops clock, sound and
 timers); in menus it goes on, so volume changes are heard. The sliders scale the mixer's inputs: "Music" is
 MIDI plus the DirectSound buffer the game's music player (0x411d80, opens only `Audio/Music/`) keeps at
@@ -56,6 +64,19 @@ MIDI plus the DirectSound buffer the game's music player (0x411d80, opens only `
 The page for the touch controls (`PAGE_TOUCH` there, places and sizes in `platform/touch.c`) shows the controls
 themselves: drag one to move it, tap it to size only that one. Places are stored in window heights from the nearer
 side (`touch_<name>=<side> <x> <y> <scale>`), so they fit another screen; only changed buttons are written.
+
+## Widescreen (experimental)
+`hle/wide.c`. The race renderer projects and culls with one variable, the view width 0x591c0c (320 = 4:3; half of it is
+the middle of the road view), so a larger value draws more of the world on both sides and keeps the road centred. The
+8-bit race surface has 256 hidden columns on each side (`hle/ddraw.c`); the game's 640 columns stay where they were, so
+dash and texts need no change. `rr_trace_call` (`runtime/dispatch.c`) reports the calls that start a frame (0x45ac50),
+the sky (0x469770, continued to the sides by us), the dash (0x467b80, everything back to normal) and the finished frame
+(0x46e630). The simulation runs outside these calls and never sees another value. Limit: 2.4:1.
+Menus, dialogs and clips are 640x480 pictures and keep their shape.
+
+## Timers
+A multimedia timer killed while its callback waited for the guest lock still ran once, on a freed music buffer (crash
+in 0x412860, seen once on the way from a menu into a race). `hle/winmm_timer.c` now drops such a callback.
 
 ## Typing
 The menus' text field sets 0x5abcf0 and keeps its text at 0x604440; dialogs use Edit controls. While one of them takes
@@ -75,6 +96,8 @@ entry on; the game's own handler (0x45ade0) then asks for a name. This is the on
 On Android, Load Game opens the system's file chooser (`pickSave` in `RoadRashActivity`). `SaveProvider` offers
 `filesDir/saves` there and in the Files app as "Road Rash saved games"; a save from anywhere else is checked and
 copied in, never over another one. Without a file chooser the port's own list appears.
+Options > Export saves copies them all to `Download/Road Rash` through MediaStore (`SaveProvider.export`), replacing the
+copies of an earlier export; a save of the game folder hidden by one of the same name becomes "<name> (game folder)".
 On Android uninstalling removes the saves; Android 10 and later offer to keep them (`hasFragileUserData`).
 Updating over an installed version keeps them.
 
@@ -83,7 +106,7 @@ Updating over an installed version keeps them.
 without a window or sound and writes a contact sheet to `docs/hle/evidence/`. `mk.sh` writes click scripts.
 `RR_TOUCH=1` shows the touch controls on a PC, `RR_WINDOW_SIZE=<w>x<h>` sets the window size.
 With `SDL_VIDEO_DRIVER=offscreen`, `SDL_RENDER_DRIVER=software` and `RR_RENDER_SHOT=<bmp>` a run draws the window,
-overlays included, without showing it: `options.txt`, `options-volume.txt`, `options-pc.txt`.
+overlays included, without showing it: `options.txt`, `options-pc.txt`, `widerace.txt`, `widetoggle.txt`.
 Use a short interval (50 ms) for menus: a screen drawn once inside the interval is not captured.
 Set `ROADRASH_PREFS` to a scratch folder holding a copy of `registry.dat`. `RR_TIME_SCALE=<2..8>`
 speeds up the game clock, but with 4 and 6 the race never started: do not rely on it yet.

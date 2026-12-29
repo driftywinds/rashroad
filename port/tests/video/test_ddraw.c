@@ -5,6 +5,7 @@
 #include "support.h"
 #include "../../hle/com.h"
 #include "../../hle/video_internal.h"
+#include "../../hle/wide.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -254,7 +255,7 @@ static void test_8bpp_surface(DD *dd, uint32_t pal)
     VT_CHECK(vt_get32(0x10003108u) == 480u);
     VT_CHECK(vt_get32(0x1000310cu) == 640u);
     pitch = vt_get32(0x10003110u);
-    VT_CHECK(pitch == 640u);
+    VT_CHECK(pitch == 640u + 2u * RR_WIDE_MARGIN);
     VT_CHECK(vt_get32(0x10003148u) == 0x20u);
     VT_CHECK(vt_get32(0x10003154u) == 8u);
     lp = vt_get32(0x10003124u);

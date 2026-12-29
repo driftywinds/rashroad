@@ -12,6 +12,7 @@
 #include "hle.h"
 #include "api.h"
 #include "video_internal.h"
+#include "wide.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -141,7 +142,7 @@ static void surface_destroy_cb(uint32_t host_index)
         gdi_dc_forget_surface(s->dc_handle);
     }
     if (s->pixel_base) {
-        com_free(s->pixel_base);
+        com_free(s->pixel_base - s->margin);
     }
     memset(s, 0, sizeof(*s));
 }
@@ -581,6 +582,7 @@ static void root_create_surface(Cpu *c)
     uint64_t total64;
     uint32_t total;
     uint32_t base;
+    uint32_t margin = 0;
     unsigned i;
     DdSurface *s;
     uint32_t obj;
@@ -622,7 +624,11 @@ static void root_create_surface(Cpu *c)
                   (unsigned)fmt.flags, (unsigned)fmt.bitcount);
     }
     bpp = fmt.bitcount / 8u;
-    total64 = (uint64_t)width * (uint64_t)bpp * (uint64_t)height;
+    if (width == 640u && height == 480u && bpp == 1u) { /* the race picture */
+        margin = RR_WIDE_MARGIN;
+        rr_wide_install();
+    }
+    total64 = ((uint64_t)width * (uint64_t)bpp + 2u * margin) * (uint64_t)height;
     if (total64 == 0 || total64 > 0x0fffffffull) {
         DD_RET(DDERR_OUTOFMEMORY, 4);
     }
@@ -646,10 +652,11 @@ static void root_create_surface(Cpu *c)
     s->width = width;
     s->height = height;
     s->fmt = fmt;
-    s->pitch = width * bpp;
+    s->pitch = width * bpp + 2u * margin;
+    s->margin = margin;
     s->caps = caps;
-    s->pixel_base = base;
-    s->bits = g_mem + base;
+    s->pixel_base = base + margin;
+    s->bits = g_mem + s->pixel_base;
     obj = com_new(g_surface_vtable, s->host_index);
     s->guest_obj = obj;
     com_set_destroy(s->host_index, surface_destroy_cb);

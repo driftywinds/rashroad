@@ -1,0 +1,36 @@
+# switches widescreen off and on during a race: RR_TOUCH=1, else as widerace.txt
+6000 key down 32
+6100 key up 32
+0 text Electronic Arts
+800 key down 32
+900 key up 32
+4000 key down 32
+4100 key up 32
+7000 mouse move 60 431
+8000 mouse down 0
+8250 mouse up 0
+12000 mouse down 0
+12250 mouse up 0
+16000 mouse down 0
+16250 mouse up 0
+20000 mouse down 0
+20250 mouse up 0
+25000 key down 87
+34000 key down 37
+34250 key up 37
+37000 key down 65
+37200 key up 65
+38000 key down 39
+38250 key up 39
+40000 touch down 135 90
+40100 touch up 135 90
+43000 touch down 500 328
+43100 touch up 500 328
+45000 touch down 718 930
+45100 touch up 718 930
+48000 touch down 135 90
+48100 touch up 135 90
+50000 touch down 500 328
+50100 touch up 500 328
+52000 touch down 718 930
+52100 touch up 718 930

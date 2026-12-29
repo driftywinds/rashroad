@@ -1,32 +1,34 @@
-# options panel by touch: RR_TOUCH=1 RR_WINDOW_SIZE=1600x720
+# options panel by touch: RR_TOUCH=1 RR_WINDOW_SIZE=1600x720; every page, then a race in widescreen
 6000 key down 32
 6100 key up 32
 0 text Electronic Arts
 800 key down 32
 900 key up 32
 3000 touch down 135 90
-3100 touch up 135 90
-5000 touch down 500 380
-5100 touch up 500 380
-7000 touch down 640 750
-7100 touch up 640 750
-9000 mouse move 60 431
-9500 mouse down 0
-9650 mouse up 0
-11500 mouse move 40 431
-12000 mouse down 0
-12150 mouse up 0
-14000 mouse move 40 431
-14500 mouse down 0
-14650 mouse up 0
-23000 touch down 919 800
-27000 touch down 135 90
-27100 touch up 135 90
-33000 touch down 500 380
-33100 touch up 500 380
-35000 touch down 50 500
-35100 touch up 50 500
-37000 window down 135 90
-37200 window move 200 300
-37400 window move 250 500
-37600 window up 250 500
+3150 touch up 135 90
+5500 touch down 500 328
+6400 touch up 500 328
+8000 touch down 500 473
+8150 touch up 500 473
+10500 touch down 400 473
+10650 touch up 400 473
+13000 touch down 281 930
+13150 touch up 281 930
+15000 touch down 500 618
+15150 touch up 500 618
+17500 touch down 81 550
+17650 touch up 81 550
+20000 touch down 617 532
+20150 touch up 617 532
+23000 touch down 718 930
+23150 touch up 718 930
+25000 mouse move 60 431
+25500 mouse down 0
+25650 mouse up 0
+27500 mouse move 40 431
+28000 mouse down 0
+28150 mouse up 0
+30000 mouse move 40 431
+30500 mouse down 0
+30650 mouse up 0
+40000 touch down 919 800

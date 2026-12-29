@@ -27,6 +27,9 @@ void rr_dispatch_finalize(void);
 void rr_dispatch_reset(void);
 /* Record a guest CALL edge for the last-32-calls crash dump. */
 void rr_trace_call(uint32_t site, uint32_t target);
+/* Called with the target of every guest call between 0x440000 and 0x470000 (the race renderer), before
+   it runs. NULL = none. */
+extern void (*g_rr_call_hook)(uint32_t target);
 /* Optional diagnostic point emitted by the translator for RR_WATCH_ADDRS. */
 void rr_watch_hit(uint32_t addr);
 /* Debug builds verify the binding call/return contract after every translated CALL. */

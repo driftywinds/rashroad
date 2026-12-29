@@ -5,15 +5,12 @@
 #include <stdio.h>
 #include <string.h>
 
-/* 0x00RRGGBB, as gdi_dc_fill and gdi_dc_set_text_color take it */
-#define COL_PANEL  0x00181820u
-#define COL_BORDER 0x00ff6020u
+/* 0x00RRGGBB, as gdi_dc_fill and gdi_dc_set_text_color take it: the colours of the game's menus */
 #define COL_TITLE  0x00ff6020u
-#define COL_TEXT   0x00f0f0f0u
-#define COL_DIM    0x00909090u
-#define COL_SEL    0x00ffff60u
-#define COL_BUTTON 0x00303040u
-#define COL_FIELD  0x00000000u
+#define COL_TEXT   0x00d6f7e8u
+#define COL_DIM    0x0094ada8u
+#define COL_SEL    0x00f7eb6bu
+#define COL_ARROW  0x00ffff00u
 
 #define DT_CENTER_LINE 0x00000825u /* CENTER | VCENTER | SINGLELINE | NOPREFIX */
 #define DT_LEFT_LINE   0x00000824u /* VCENTER | SINGLELINE | NOPREFIX */
@@ -22,8 +19,8 @@
 #define DT_MEASURE     0x00000c10u /* WORDBREAK | NOPREFIX | CALCRECT */
 
 #define ROWS 7
-#define ROW_H 26
-#define BUTTON_W 110
+#define ROW_H 28
+#define BUTTON_W 130
 #define BUTTON_H 34
 
 /* One input step, whatever the device. */
@@ -151,31 +148,61 @@ static void fill(const Box *b, uint32_t col)
 
 static void text_in(const Box *b, const char *s, uint32_t col, uint32_t flags)
 {
-    int32_t rect[4];
-    rect[0] = b->l;
-    rect[1] = b->t;
-    rect[2] = b->r;
-    rect[3] = b->b;
-    gdi_dc_set_text_color(gdi_screen_dc(), col);
-    gdi_draw_text_ex(gdi_screen_dc(), s, -1, rect, flags, 0);
+    int pass;
+    for (pass = 0; pass < 2; pass++) { /* shadow, text */
+        int d = pass ? 0 : 1;
+        int32_t rect[4] = { b->l + d, b->t + d, b->r + d, b->b + d };
+        gdi_dc_set_text_color(gdi_screen_dc(), pass ? col : 0u);
+        gdi_draw_text_ex(gdi_screen_dc(), s, -1, rect, flags, 0);
+    }
     rr_script_note_text(s, -1);
 }
 
-static void panel(const Box *b, const char *title)
+static int text_width(const char *s)
 {
-    Box edge = { b->l - 2, b->t - 2, b->r + 2, b->b + 2 };
-    Box head = { b->l + 16, b->t + 8, b->r - 16, b->t + 36 };
-    fill(&edge, COL_BORDER);
-    fill(b, COL_PANEL);
+    int32_t m[4] = { 0, 0, 640, 0 };
+    gdi_draw_text_ex(gdi_screen_dc(), s, -1, m, 0x00000c20u, 0); /* SINGLELINE | NOPREFIX | CALCRECT */
+    return m[2];
+}
+
+/* The arrow the game puts beside the selected item; x = its left end, y = its middle. */
+static void arrow(int x, int y)
+{
+    int pass;
+    int i;
+    for (pass = 0; pass < 2; pass++) {
+        int d = pass ? 0 : 1;
+        uint32_t col = pass ? COL_ARROW : 0u;
+        Box shaft = { x + d, y - 1 + d, x + 7 + d, y + 2 + d };
+        fill(&shaft, col);
+        for (i = 0; i < 6; i++) {
+            Box head = { x + 6 + i + d, y - 5 + i + d, x + 7 + i + d, y + 6 - i + d };
+            fill(&head, col);
+        }
+    }
+}
+
+/* The game's picture, dark, with the title at the left edge as in its menus. */
+static void page(const void *saved, const Box *b, const char *title)
+{
+    Box head = { b->l, b->t, b->r, b->t + 46 };
+    gdi_ui_restore(saved);
+    gdi_ui_shade(0, 0, 4096, 4096, 90);
+    gdi_ui_shade(0, b->t, 4096, b->b, 40); /* no text of the menu behind may show through */
+    gdi_ui_face(UI_TITLE);
     text_in(&head, title, COL_TITLE, DT_LEFT_LINE);
+    gdi_ui_shade(0, b->b - BUTTON_H - 4, 4096, b->b, 110); /* the strip with the choices */
+    gdi_ui_face(UI_BODY);
 }
 
 static void button(const Box *b, const char *label, int selected)
 {
-    Box edge = { b->l - 1, b->t - 1, b->r + 1, b->b + 1 };
-    fill(&edge, selected ? COL_SEL : COL_DIM);
-    fill(b, COL_BUTTON);
+    gdi_ui_face(UI_BOLD);
+    if (selected) {
+        arrow((b->l + b->r - text_width(label)) / 2 - 20, (b->t + b->b) / 2);
+    }
     text_in(b, label, selected ? COL_SEL : COL_TEXT, DT_CENTER_LINE);
+    gdi_ui_face(UI_BODY);
 }
 
 /* ---- message box ------------------------------------------------------------------- */
@@ -235,7 +262,7 @@ static void layout_buttons(const Box *p, int n, Box *out)
     for (i = 0; i < n; i++) {
         out[i].l = x + i * (BUTTON_W + gap);
         out[i].r = out[i].l + BUTTON_W;
-        out[i].b = p->b - 14;
+        out[i].b = p->b - 2;
         out[i].t = out[i].b - BUTTON_H;
     }
 }
@@ -294,18 +321,18 @@ int rr_modal_message(const char *title, const char *text, unsigned type)
     }
     p.l = (sw - 440) / 2;
     p.r = p.l + 440;
-    p.t = (sh - (m[3] + 118)) / 2;
-    p.b = p.t + m[3] + 118;
+    p.t = (sh - (m[3] + 130)) / 2;
+    p.b = p.t + m[3] + 130;
     body.l = p.l + 16;
     body.r = p.r - 16;
-    body.t = p.t + 46;
+    body.t = p.t + 66;
     body.b = body.t + m[3] + 4;
     layout_buttons(&p, n, btn);
     g_pad_prev = pad_buttons();
     while (picked < 0) {
         In in;
         int i;
-        panel(&p, title && *title ? title : "Road Rash");
+        page(saved, &p, title && *title ? title : "Road Rash");
         text_in(&body, text, COL_TEXT, DT_BODY);
         for (i = 0; i < n; i++) {
             button(&btn[i], ch[i].label, i == cur);
@@ -346,14 +373,14 @@ static void picker_layout(Picker *k)
 {
     int sw = (int)gdi_screen_width();
     int sh = (int)gdi_screen_height();
-    int h = 68 + ROWS * ROW_H + (k->save ? 44 : 8) + BUTTON_H + 26;
+    int h = 92 + ROWS * ROW_H + (k->save ? 44 : 8) + BUTTON_H + 14;
     k->p.l = (sw - 440) / 2;
     k->p.r = k->p.l + 440;
     k->p.t = (sh - h) / 2;
     k->p.b = k->p.t + h;
     k->rows.l = k->p.l + 16;
     k->rows.r = k->p.r - 16;
-    k->rows.t = k->p.t + 66;
+    k->rows.t = k->p.t + 90;
     k->rows.b = k->rows.t + ROWS * ROW_H;
     k->field.l = k->rows.l;
     k->field.r = k->rows.r;
@@ -362,19 +389,22 @@ static void picker_layout(Picker *k)
     layout_buttons(&k->p, 2, k->btn);
 }
 
-static void picker_draw(const Picker *k)
+static void picker_draw(const Picker *k, const void *saved)
 {
     int i;
-    Box note = { k->rows.l, k->p.t + 36, k->rows.r, k->p.t + 60 };
-    panel(&k->p, k->title);
+    Box note = { k->rows.l, k->p.t + 58, k->rows.r, k->p.t + 86 };
+    page(saved, &k->p, k->title);
     text_in(&note, k->note, COL_TEXT, DT_LEFT_LINE);
-    fill(&k->rows, COL_FIELD);
+    gdi_ui_shade(k->rows.l, k->rows.t, k->rows.r, k->rows.b, 110);
     if (k->count == 0) {
         text_in(&k->rows, "No saved games", COL_DIM, DT_CENTER_LINE);
     }
     for (i = 0; i < ROWS && k->top + i < k->count; i++) {
         int row = k->top + i;
-        Box b = { k->rows.l + 10, k->rows.t + i * ROW_H, k->rows.r - 10, k->rows.t + (i + 1) * ROW_H };
+        Box b = { k->rows.l + 24, k->rows.t + i * ROW_H, k->rows.r - 10, k->rows.t + (i + 1) * ROW_H };
+        if (row == k->sel) {
+            arrow(k->rows.l + 6, (b.t + b.b) / 2);
+        }
         text_in(&b, k->entries[row].name, row == k->sel ? COL_SEL : COL_TEXT, DT_LEFT_LINE);
         text_in(&b, k->entries[row].info, row == k->sel ? COL_SEL : COL_DIM, DT_RIGHT_LINE);
     }
@@ -387,7 +417,7 @@ static void picker_draw(const Picker *k)
     if (k->save) {
         char shown[RR_SAVE_NAME_MAX + 2];
         Box in = { k->field.l + 10, k->field.t, k->field.r - 10, k->field.b };
-        fill(&k->field, COL_FIELD);
+        gdi_ui_shade(k->field.l, k->field.t, k->field.r, k->field.b, 60);
         snprintf(shown, sizeof(shown), "%s_", k->name);
         text_in(&in, shown, COL_SEL, DT_LEFT_LINE);
     }
@@ -518,7 +548,7 @@ int rr_modal_pick(int save, const char *title, const char *note, const RrSaveEnt
     g_pad_prev = pad_buttons();
     while (r < 0) {
         In in;
-        picker_draw(&k);
+        picker_draw(&k, saved);
         if (save) {
             rr_video_typed(k.name);
         }

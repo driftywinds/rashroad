@@ -7,7 +7,7 @@
 10000 window move 225 90
 12000 window down 225 90
 12100 window up 225 90
-15000 window down 500 380
-15100 window up 500 380
-18000 window down 640 750
-18100 window up 640 750
+15000 window down 500 328
+15100 window up 500 328
+18000 window down 860 930
+18100 window up 860 930

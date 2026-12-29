@@ -223,6 +223,18 @@ public class RoadRashActivity extends SDLActivity {
         });
     }
 
+    /** Called by android_app.c for the options panel. Returns the line to show there. */
+    @SuppressWarnings("unused")
+    public String exportSaves() {
+        try {
+            int n = SaveProvider.export(getApplicationContext());
+            return n == 0 ? getString(R.string.export_none) : getString(R.string.export_done, n);
+        } catch (IOException | RuntimeException e) {
+            Log.e(TAG, "cannot export the saves", e);
+            return getString(R.string.export_failed);
+        }
+    }
+
     private void savePicked(final Uri uri) {
         if (uri == null) {
             nativeSavePicked(null);

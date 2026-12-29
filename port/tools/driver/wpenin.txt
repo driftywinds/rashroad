@@ -1,0 +1,16 @@
+# as widerace.txt, another track, ridden by the demo
+6000 key down 32
+6100 key up 32
+0 text Electronic Arts
+800 key down 32
+900 key up 32
+5000 mouse move 60 431
+5500 mouse down 0
+5650 mouse up 0
+7500 mouse move 285 431
+8000 mouse down 0
+8150 mouse up 0
+10000 mouse move 285 431
+10500 mouse down 0
+10650 mouse up 0
+16000 poke 5a292f 1

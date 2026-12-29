@@ -41,6 +41,11 @@ int rr_video_open(int w, int h, const char *title);
  * 0 when the backend is not open or arguments are invalid. In headless mode an accepted
  * frame still returns 1 and may be dumped to RR_VIDEO_DUMP. */
 int rr_video_present(const uint8_t *pixels, int w, int h, int pitch, int fmt);
+/* Widescreen races: how many columns of a 640x480 picture fit on each side of it (0 = off). */
+int rr_video_wide_margin(void);
+/* The columns left and right of the race frame that is presented next: pixels = the first byte of the
+ * 640 middle columns, 8 bits each, palette = 256 times R, G, B, x. margin 0 = none. */
+void rr_video_sides(const uint8_t *pixels, int pitch, int w, int h, int margin, const uint8_t *palette);
 /* Redraw the most recent frame into the current window size (aspect preserved). */
 int rr_video_refresh(void);
 void rr_video_close(void);

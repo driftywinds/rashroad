@@ -6,6 +6,7 @@
 #include "audio_mix.h"
 #include "hle.h"
 #include "modal.h"
+#include "options.h"
 #include "video.h"
 #include "winmm_timer.h"
 
@@ -229,6 +230,40 @@ int rr_android_pick_save(char *name, size_t cap)
     }
     snprintf(name, cap, "%s", g_picked);
     return 1;
+}
+
+/* options.c, on the game's thread. The files are tiny, so the activity copies them while we wait. */
+void rr_android_export_saves(char *message, size_t cap)
+{
+    JNIEnv *env = (JNIEnv *)SDL_GetAndroidJNIEnv();
+    jobject activity = (jobject)SDL_GetAndroidActivity();
+    jclass cls;
+    jmethodID method;
+    jstring text = NULL;
+    snprintf(message, cap, "The saved games could not be copied");
+    if (!env || !activity) {
+        return;
+    }
+    cls = (*env)->GetObjectClass(env, activity);
+    method = (*env)->GetMethodID(env, cls, "exportSaves", "()Ljava/lang/String;");
+    if (method) {
+        text = (jstring)(*env)->CallObjectMethod(env, activity, method);
+    }
+    if ((*env)->ExceptionCheck(env)) {
+        (*env)->ExceptionDescribe(env);
+        (*env)->ExceptionClear(env);
+        text = NULL;
+    }
+    if (text) {
+        const char *utf = (*env)->GetStringUTFChars(env, text, NULL);
+        if (utf) {
+            snprintf(message, cap, "%s", utf);
+            (*env)->ReleaseStringUTFChars(env, text, utf);
+        }
+        (*env)->DeleteLocalRef(env, text);
+    }
+    (*env)->DeleteLocalRef(env, cls);
+    (*env)->DeleteLocalRef(env, activity);
 }
 
 /* ---- JNI entry points for com.roadrash.port.RoadRashActivity ---------------------------- */

@@ -1,15 +1,21 @@
 package com.roadrash.port;
 
+import android.content.ContentResolver;
+import android.content.ContentUris;
+import android.content.ContentValues;
 import android.content.Context;
 import android.database.Cursor;
 import android.database.MatrixCursor;
 import android.net.Uri;
+import android.os.Build;
 import android.os.CancellationSignal;
+import android.os.Environment;
 import android.os.ParcelFileDescriptor;
 import android.provider.DocumentsContract;
 import android.provider.DocumentsContract.Document;
 import android.provider.DocumentsContract.Root;
 import android.provider.DocumentsProvider;
+import android.provider.MediaStore;
 
 import java.io.DataInputStream;
 import java.io.EOFException;
@@ -161,6 +167,68 @@ public class SaveProvider extends DocumentsProvider {
             }
         }
         return "";
+    }
+
+    // ---- export ----
+
+    private static final String EXPORT_FOLDER = "Road Rash";
+
+    /**
+     * Copies every saved game to Download/Road Rash, where any file manager finds it. A save of the game
+     * folder that the game does not see, because the player has one of the same name, is copied too.
+     */
+    static int export(Context context) throws IOException {
+        Map<String, File> files = list(context);
+        File[] imported = new File(context.getFilesDir(), "gamedata").listFiles();
+        for (File f : imported != null ? imported : new File[0]) {
+            File shown = files.get(f.getName());
+            if (shown != null && !shown.equals(f)) {
+                files.put(baseName(f.getName()) + " (game folder)" + TYPE, f);
+            }
+        }
+        for (Map.Entry<String, File> e : files.entrySet()) {
+            try (InputStream in = new FileInputStream(e.getValue())) {
+                exportFile(context, e.getKey(), in);
+            }
+        }
+        return files.size();
+    }
+
+    private static void exportFile(Context context, String name, InputStream in) throws IOException {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            throw new IOException("needs Android 10");
+        }
+        ContentResolver resolver = context.getContentResolver();
+        Uri downloads = MediaStore.Downloads.EXTERNAL_CONTENT_URI;
+        String folder = Environment.DIRECTORY_DOWNLOADS + "/" + EXPORT_FOLDER + "/";
+        Uri target = null;
+        // The copy of an earlier export is replaced; without this the system would add "name (1)".
+        try (Cursor c = resolver.query(downloads, new String[] { MediaStore.MediaColumns._ID },
+                MediaStore.MediaColumns.RELATIVE_PATH + "=? AND " + MediaStore.MediaColumns.DISPLAY_NAME + "=?",
+                new String[] { folder, name }, null)) {
+            if (c != null && c.moveToFirst()) {
+                target = ContentUris.withAppendedId(downloads, c.getLong(0));
+            }
+        }
+        if (target == null) {
+            ContentValues values = new ContentValues();
+            values.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+            values.put(MediaStore.MediaColumns.MIME_TYPE, MIME);
+            values.put(MediaStore.MediaColumns.RELATIVE_PATH, folder);
+            target = resolver.insert(downloads, values);
+        }
+        if (target == null) {
+            throw new IOException("cannot create " + name);
+        }
+        try (OutputStream out = resolver.openOutputStream(target, "wt")) {
+            if (out == null) {
+                throw new IOException("cannot write " + name);
+            }
+            byte[] buffer = new byte[4096];
+            for (int n = in.read(buffer); n > 0; n = in.read(buffer)) {
+                out.write(buffer, 0, n);
+            }
+        }
     }
 
     // ---- DocumentsProvider ----

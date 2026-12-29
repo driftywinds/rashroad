@@ -4,6 +4,7 @@
 #ifndef RR_HLE_NO_SDL
 #include <SDL3/SDL.h>
 #include <string.h>
+#include "style.h"
 
 typedef enum { SHAPE_TEXT, SHAPE_LEFT, SHAPE_RIGHT } Shape;
 
@@ -267,28 +268,6 @@ void rr_touch_release(RrTouchKeyFn key)
     }
 }
 
-#define SEGMENTS 32
-
-static void draw_disc(SDL_Renderer *r, const Button *b, SDL_FColor col)
-{
-    SDL_Vertex v[SEGMENTS * 3];
-    int i;
-    memset(v, 0, sizeof(v));
-    for (i = 0; i < SEGMENTS; i++) {
-        float a0 = (float)i * 2.0f * SDL_PI_F / (float)SEGMENTS;
-        float a1 = (float)(i + 1) * 2.0f * SDL_PI_F / (float)SEGMENTS;
-        SDL_Vertex *t = &v[i * 3];
-        t[0].position.x = b->cx;
-        t[0].position.y = b->cy;
-        t[1].position.x = b->cx + SDL_cosf(a0) * b->cr;
-        t[1].position.y = b->cy + SDL_sinf(a0) * b->cr;
-        t[2].position.x = b->cx + SDL_cosf(a1) * b->cr;
-        t[2].position.y = b->cy + SDL_sinf(a1) * b->cr;
-        t[0].color = t[1].color = t[2].color = col;
-    }
-    SDL_RenderGeometry(r, NULL, v, SEGMENTS * 3, NULL, 0);
-}
-
 static void draw_arrow(SDL_Renderer *r, const Button *b, SDL_FColor col)
 {
     SDL_Vertex v[3];
@@ -304,35 +283,33 @@ static void draw_arrow(SDL_Renderer *r, const Button *b, SDL_FColor col)
     SDL_RenderGeometry(r, NULL, v, 3, NULL, 0);
 }
 
-static void draw_label(SDL_Renderer *r, const Button *b)
+static void draw_label(SDL_Renderer *r, const Button *b, SDL_FColor col)
 {
-    float chars = (float)strlen(b->label) * (float)SDL_DEBUG_TEXT_FONT_CHARACTER_SIZE;
-    float scale = b->cr * 1.6f / chars;
-    float max = b->cr * 0.5f / (float)SDL_DEBUG_TEXT_FONT_CHARACTER_SIZE;
-    if (scale > max) {
-        scale = max;
+    float size = b->cr * 0.72f;
+    float w = rr_style_width(RR_FACE_BOLD, b->label, size);
+    if (w > b->cr * 1.65f) {
+        size *= b->cr * 1.65f / w;
+        w = b->cr * 1.65f;
     }
-    SDL_SetRenderScale(r, scale, scale);
-    SDL_SetRenderDrawColor(r, 255, 255, 255, 220);
-    SDL_RenderDebugText(r, b->cx / scale - chars * 0.5f,
-                        b->cy / scale - (float)SDL_DEBUG_TEXT_FONT_CHARACTER_SIZE * 0.5f, b->label);
-    SDL_SetRenderScale(r, 1.0f, 1.0f);
+    rr_style_text(r, RR_FACE_BOLD, b->label, b->cx - w * 0.5f, b->cy, size, col);
 }
 
 void rr_touch_draw(SDL_Renderer *r, int marked)
 {
-    const SDL_FColor idle = { 0.10f, 0.10f, 0.14f, 0.45f };
-    const SDL_FColor held = { 1.00f, 0.38f, 0.13f, 0.60f };
-    const SDL_FColor white = { 1.0f, 1.0f, 1.0f, 0.85f };
+    const SDL_FColor rubber = { 0.03f, 0.02f, 0.06f, 0.42f };
+    const SDL_FColor rim = { 0.84f, 0.97f, 0.91f, 0.45f };
     int i;
-    SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
     for (i = 0; i < BUTTONS; i++) {
         const Button *b = &g_buttons[i];
-        draw_disc(r, b, b->fingers > 0 || i == marked ? held : idle);
+        int lit = b->fingers > 0 || i == marked;
+        SDL_FColor col = lit ? rr_yellow : rr_mint;
+        col.a = lit ? 1.0f : 0.85f;
+        rr_style_disc(r, b->cx, b->cy, b->cr, rubber);
+        rr_style_ring(r, b->cx, b->cy, b->cr, b->cr * (lit ? 0.09f : 0.045f), lit ? rr_orange : rim);
         if (b->shape == SHAPE_TEXT) {
-            draw_label(r, b);
+            draw_label(r, b, col);
         } else {
-            draw_arrow(r, b, white);
+            draw_arrow(r, b, col);
         }
     }
     SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_NONE);

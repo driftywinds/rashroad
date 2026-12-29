@@ -17,8 +17,8 @@
 9400 window up 560 455
 11000 window down 600 555
 11100 window up 600 555
-13000 touch down 640 850
-13100 touch up 640 850
+13000 touch down 718 930
+13100 touch up 718 930
 15000 mouse move 60 431
 15500 mouse down 0
 15650 mouse up 0

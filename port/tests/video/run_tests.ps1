@@ -14,7 +14,7 @@ $sources.Add((Join-Path $dir 'support.c'))
 foreach ($f in 'mem.c', 'dispatch.c') { $sources.Add((Join-Path $port "runtime\$f")) }
 $sources.Add((Join-Path $port 'hle\com.c'))
 $sources.Add((Join-Path $port 'platform\video_sdl3.c'))
-foreach ($f in 'ddraw.c', 'gdi32.c', 'gdi_font.c', 'gdi_font_blob.c', 'user32.c', 'modal.c', 'msimg32.c', 'comctl32.c') {
+foreach ($f in 'ddraw.c', 'wide.c', 'gdi32.c', 'gdi_font.c', 'gdi_font_blob.c', 'user32.c', 'modal.c', 'msimg32.c', 'comctl32.c') {
     $p = Join-Path $port "hle\$f"
     if (Test-Path $p) { $sources.Add($p) }
 }
@@ -23,6 +23,7 @@ New-Item -ItemType Directory -Force $flat | Out-Null
 foreach ($e in $ExtraSources) { $sources.Add((Resolve-Path $e).Path) }
 if ($WithSDL) {
     $sources.Add((Join-Path $port 'platform\options.c'))
+    $sources.Add((Join-Path $port 'platform\style.c'))
     $sources.Add((Join-Path $port 'platform\touch.c'))
     $sdl = Join-Path $port 'third_party\SDL3-3.4.22\SDL3-3.4.22'
     $flags += @('-I', (Join-Path $sdl 'include'))

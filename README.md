@@ -36,6 +36,7 @@ installs over the one before.
 
 ## The app
 On first start it asks for the folder holding your game files and copies them in: the game only (about
-180 MB) or with the video clips (about 480 MB). The round button with three sliders opens the options:
-widescreen (the same picture stretched over the whole screen) and volume (master, music, game sounds).
-Drag the button to move it. On a PC it shows while the mouse moves.
+180 MB) or with the video clips (about 480 MB). The small dash gauge opens the options:
+widescreen (experimental: races show more of the roadside, menus and clips keep their shape), volume, the touch
+controls, and Export saves, which copies all saved games to `Download/Road Rash` (Android 10 or later).
+Drag the gauge to move it. On a PC it shows while the mouse moves.

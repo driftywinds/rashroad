@@ -48,6 +48,7 @@ typedef struct DdSurface {
     RrPixelFormat fmt;
     uint32_t pixel_base;   /* guest address of the pixel block (0xB0000000 region) */
     uint8_t *bits;         /* g_mem + pixel_base, host view only */
+    uint32_t margin;       /* hidden bytes left and right of every row, inside the pitch (wide.h) */
     uint32_t caps;
     uint32_t palette_obj;  /* guest DirectDraw palette COM object, 0 if none */
     int has_key;
@@ -84,6 +85,10 @@ void gdi_screen_present(void);
 /* Save the screen and its DC state before drawing a modal over it (modal.c), and put both back. */
 void *gdi_ui_begin(void);
 void gdi_ui_end(void *saved);
+enum { UI_TITLE, UI_BOLD, UI_BODY };
+void gdi_ui_face(int face);
+void gdi_ui_restore(const void *saved);
+void gdi_ui_shade(int32_t l, int32_t t, int32_t r, int32_t b, int part);
 void rr_script_note_text(const char *s, int n); /* platform/video_sdl3.c: text seen by test scripts */
 /* Create a DC that draws straight into a DirectDraw surface's guest pixels. */
 uint32_t gdi_dc_for_surface(uint32_t surface_host_index);

@@ -11,6 +11,7 @@ typedef enum {
     RR_OPT_WIDESCREEN,
     RR_OPT_VOLUME, /* opens the page with the three volumes */
     RR_OPT_TOUCH,  /* opens the page for the touch controls; only on a touch device */
+    RR_OPT_EXPORT, /* Android: copies the saves to Download/Road Rash; PC: opens their folder */
     RR_OPT_MASTER,
     RR_OPT_MUSIC,
     RR_OPT_SOUNDS,
@@ -34,6 +35,10 @@ void rr_options_close(void);
 void rr_options_back(void);
 /* 1 once after anything that changes the drawing. */
 int rr_options_take_dirty(void);
+#ifdef __ANDROID__
+/* android_app.c: copies all saved games to the shared Download folder; message = what to tell the player. */
+void rr_android_export_saves(char *message, size_t cap);
+#endif
 /* The renderer is going away. */
 void rr_options_forget_renderer(void);
 #endif
