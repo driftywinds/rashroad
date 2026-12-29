@@ -73,16 +73,16 @@ skipped when `COPY_VIDEOS=false`). Video becomes relevant only with the M5 decod
 Developer push (debug build; uses the app's own uid so SELinux permits access):
 
 ```powershell
-adb shell run-as com.roadrash.port mkdir -p files/gamedata
+adb shell run-as com.dw.roadrash mkdir -p files/gamedata
 tar -C <game-folder> --exclude=VIDEO --exclude=VIDEO_UP --exclude=EXTRAS --exclude=SteamInput -cf - . |
-  adb shell run-as com.roadrash.port sh -c 'cd files/gamedata && tar -xf -'
+  adb shell run-as com.dw.roadrash sh -c 'cd files/gamedata && tar -xf -'
 ```
 
 (`tar` piping through `adb shell` is a documented plan; not run here - no device attached.)
 
 ## Paths and saves
 
-- Game data: `filesDir/gamedata` (`/data/user/0/com.roadrash.port/files/gamedata`).
+- Game data: `filesDir/gamedata` (`/data/user/0/com.dw.roadrash/files/gamedata`).
   `android_app.c` sets `ROADRASH_ROOT` and calls `hle_runtime_start()` on it.
 - Saves: `filesDir/saves`, exported as `ROADRASH_PREFS`; `hle_preferences_dir()` and
   `hle_platform_pref_dir()` use it. Saves are never imported or written into `gamedata`;

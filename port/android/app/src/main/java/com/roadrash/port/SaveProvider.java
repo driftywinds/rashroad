@@ -36,7 +36,7 @@ import java.util.TreeMap;
  * saves that came with the imported game folder (read only). A document id is the file name.
  */
 public class SaveProvider extends DocumentsProvider {
-    private static final String AUTHORITY = "com.roadrash.port.saves";
+    private static final String AUTHORITY = "com.dw.roadrash.saves";
     private static final String FOLDER = "/"; // cannot be a file name
     private static final String TYPE = ".RRS";
     private static final String MIME = "application/octet-stream";

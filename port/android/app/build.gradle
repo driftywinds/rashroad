@@ -14,7 +14,7 @@ android {
     ndkVersion = '28.2.13676358'
 
     defaultConfig {
-        applicationId = 'com.roadrash.port'
+        applicationId = 'com.dw.roadrash'
         minSdk = 26
         targetSdk = 36
         versionCode = (System.getenv('RR_VERSION_CODE') ?: '1').toInteger()

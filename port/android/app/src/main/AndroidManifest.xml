@@ -40,7 +40,7 @@
         <!-- Shows the saved games in the system's file chooser and Files app. Only the system may call it. -->
         <provider
             android:name=".SaveProvider"
-            android:authorities="com.roadrash.port.saves"
+            android:authorities="${applicationId}.saves"
             android:exported="true"
             android:grantUriPermissions="true"
             android:permission="android.permission.MANAGE_DOCUMENTS">
