@@ -1,4 +1,4 @@
-<h3><img src="port/android/icon/icon_readme.png" align="left" height="108" alt="">Road Rash for Android</h3>
+<h3><img src="port/android/icon/icon_readme.png" align="left" height="108" alt="">Road Rash Decomp (current focus on Android)</h3>
 
 Runs the PC version of Road Rash natively on Android phones and tablets, with touch controls, gamepad support,
 saved games and optional widescreen. It also runs on Windows, and the same code is meant to be carried to other
