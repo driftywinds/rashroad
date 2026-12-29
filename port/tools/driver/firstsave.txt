@@ -1,0 +1,32 @@
+# a Big Game that was never saved: Save Game asks for a name, the second time it saves at once
+6000 key down 32
+6100 key up 32
+0 text Electronic Arts
+800 key down 32
+900 key up 32
+5000 mouse move 260 431
+5500 mouse down 0
+5650 mouse up 0
+7500 mouse move 260 431
+8000 mouse down 0
+8150 mouse up 0
+10000 mouse move 40 431
+10500 mouse down 0
+10650 mouse up 0
+12500 mouse move 40 431
+13000 mouse down 0
+13150 mouse up 0
+15000 mouse move 420 431
+15500 mouse down 0
+15650 mouse up 0
+17500 mouse move 60 155
+18000 mouse down 0
+18150 mouse up 0
+22000 char 80
+22100 char 101
+22200 char 114
+23000 key down 13
+23100 key up 13
+27000 mouse move 60 155
+27500 mouse down 0
+27650 mouse up 0

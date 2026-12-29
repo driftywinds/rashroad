@@ -1,4 +1,4 @@
-# Status (2026-12-24, v1.0.1)
+# Status (2026-12-29, v1.1.0)
 
 "Checked" means seen in a scripted run or a test on Windows x64. Older notes in `docs/hle/` describe
 earlier states; where they disagree, this file is current.
@@ -18,6 +18,9 @@ earlier states; where they disagree, this file is current.
 - Options panel (`platform/options.c`), with touches and the mouse in an off-screen window: opening it in menus
   and in a race, widescreen on and off, volume sliders, moving the button, settings kept in
   `port_options.txt` in the save folder. The volume was measured in captured sound.
+- Customise touch controls (options panel): dragging a button, its size, saving, and the new places in a race.
+- Typing: Restroom > Player Name with keys and characters as an on-screen keyboard sends them, Backspace, Enter.
+- Save Game: asks for a name the first time, afterwards writes the same file; both show "Game saved: ...".
 - The game without a `VIDEO` folder: menus and a race run, clips are simply left out.
 - Test suites: kernel, audio, user32 (`tests/hle`, `tests/audio`, `tests/video`).
 
@@ -25,7 +28,8 @@ earlier states; where they disagree, this file is current.
 - A rare freeze during a race, seen once on Windows (picture stopped after 92 s, no crash). Probable cause, now
   fixed: the clock in `platform/os_win32.c` and `thread.c` overflowed and jumped back to zero every 1845 s of
   PC uptime. The jump is certain; that it caused this freeze is not proven. Android never had it.
-- On a phone: the options panel, and the "game only / with video clips" choice at the first import.
+- On a phone: the on-screen keyboard, the system file chooser for Load Game and `SaveProvider`, the touch layout
+  editor, the options panel, and the "game only / with video clips" choice at the first import.
 - Clips on a phone, including "Add the video clips?" for game files imported earlier; skipping with a gamepad.
 - Buying a bike; Mano-a-Mano beyond its first menu (network play).
 - The gamepad and touch paths of the port's own dialogs.
@@ -49,6 +53,15 @@ timers); in menus it goes on, so volume changes are heard. The sliders scale the
 MIDI plus the DirectSound buffer the game's music player (0x411d80, opens only `Audio/Music/`) keeps at
 0x5a690c; "Game sounds" is every other buffer and the clips. 100% leaves the original mix unchanged.
 
+The page for the touch controls (`PAGE_TOUCH` there, places and sizes in `platform/touch.c`) shows the controls
+themselves: drag one to move it, tap it to size only that one. Places are stored in window heights from the nearer
+side (`touch_<name>=<side> <x> <y> <scale>`), so they fit another screen; only changed buttons are written.
+
+## Typing
+The menus' text field sets 0x5abcf0 and keeps its text at 0x604440; dialogs use Edit controls. While one of them takes
+text (`update_typing` in `hle/user32.c`) the on-screen keyboard is open, the text is repeated at the top of the screen
+(the keyboard may cover the field), and characters come from the platform instead of from key codes.
+
 ## Saves
 `.RRS` files and `registry.dat` go to `ROADRASH_PREFS`, default `<game folder>/../rr_save`.
 The game folder is only read.
@@ -56,6 +69,12 @@ A save holds level and cash at bytes 10 and 16 (`re/docs/formats/RRS.md`); the l
 Choosing Load Game during a Big Game makes the game ask "save before continuing?" first (0x45b700, Yes preselected,
 as in the original), which opens the save list before the load list. Both looked alike in v1.0.0, so a player could
 replace the wanted save with the new game. Now each list says what it does, and replacing asks again with No preselected.
+Save Game writes to the current file without any sign in the original, and is switched off while the game has no file
+(string 0x5a1774, see `allow_first_save` in `hle/user32.c`). The port shows a line for every written save and keeps the
+entry on; the game's own handler (0x45ade0) then asks for a name. This is the one place where the port changes game data.
+On Android, Load Game opens the system's file chooser (`pickSave` in `RoadRashActivity`). `SaveProvider` offers
+`filesDir/saves` there and in the Files app as "Road Rash saved games"; a save from anywhere else is checked and
+copied in, never over another one. Without a file chooser the port's own list appears.
 On Android uninstalling removes the saves; Android 10 and later offer to keep them (`hasFragileUserData`).
 Updating over an installed version keeps them.
 

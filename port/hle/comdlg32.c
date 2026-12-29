@@ -1,10 +1,11 @@
 /* COMDLG32: GetOpenFileNameA/GetSaveFileNameA show the port's own picker (modal.c). The game
- * uses them only for its .RRS save files. The result is a bare file name: hle_path_resolve
+ * uses them only for its .RRS save files. On Android loading uses the system's file chooser. The result is a bare file name: hle_path_resolve
  * writes it to the per-user folder and reads it from there or from the game folder. The
  * game's hook procedure only moves the native dialog, so it is not called. */
 #include "k32_internal.h"
 #include "modal.h"
 #include "../platform/os.h"
+#include "../platform/video.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -21,6 +22,10 @@
 #define RRS_MAGIC_AT   4
 #define RRS_LEVEL_AT   10
 #define RRS_CASH_AT    16
+
+#ifdef __ANDROID__
+int rr_android_pick_save(char *name, size_t cap); /* android_app.c */
+#endif
 
 typedef struct {
     RrSaveEntry names[RR_SAVE_LIST_MAX];
@@ -77,6 +82,39 @@ static void describe_file(const char *dir, const char *file, char *out, size_t c
         describe(out, cap, b[RRS_LEVEL_AT],
                  c[0] | (uint32_t)c[1] << 8 | (uint32_t)c[2] << 16 | (uint32_t)c[3] << 24);
     }
+}
+
+/* The game writes a save without a word, so Save Game looked as if it did nothing. */
+void hle_save_written(const char *path, int ok)
+{
+    char dir[4096];
+    char info[40] = "";
+    char text[160];
+    char *file = dir;
+    char *dot;
+    char *p;
+    snprintf(dir, sizeof dir, "%s", path);
+    dot = strrchr(dir, '.');
+    if (!dot || !same_name(dot, ".RRS")) {
+        return;
+    }
+    for (p = dir; *p; p++) {
+        if (*p == '/' || *p == '\\') {
+            file = p + 1;
+        }
+    }
+    if (ok && file > dir) {
+        file[-1] = 0;
+        describe_file(dir, file, info, sizeof info);
+    }
+    *dot = 0;
+    if (ok) {
+        snprintf(text, sizeof text, "Game saved: %.40s  (%s)", file, info);
+    } else {
+        snprintf(text, sizeof text, "The game could not be saved: %.40s", file);
+    }
+    hle_log("%s", text);
+    rr_video_banner(text, 4000);
 }
 
 static void list_add_dir(SaveList *l, const char *dir, const char *ext)
@@ -177,6 +215,18 @@ static int choose(int save, const SaveList *l, char name[RR_SAVE_NAME_MAX])
     return 0;
 }
 
+/* The system's own file chooser, where the port uses it: 1 = name is set, 0 = cancelled, -1 = there is none. */
+static int rr_system_pick_save(char *name, size_t cap)
+{
+#ifdef __ANDROID__
+    return rr_android_pick_save(name, cap);
+#else
+    (void)name;
+    (void)cap;
+    return -1;
+#endif
+}
+
 static void file_dialog(Cpu *c, int save)
 {
     uint32_t ofn = karg(c, 0);
@@ -186,6 +236,7 @@ static void file_dialog(Cpu *c, int save)
     char full[RR_SAVE_NAME_MAX + 9];
     uint32_t file;
     size_t n;
+    int picked = -1;
     if (ofn < 0x10000u || !rr_modal_available()) {
         hle_log("%s(%08x): nobody can answer, reporting cancel", save ? "GetSaveFileNameA" : "GetOpenFileNameA",
                 (unsigned)ofn);
@@ -200,7 +251,13 @@ static void file_dialog(Cpu *c, int save)
     list_add_dir(&list, hle_game_dir(), ext);
     qsort(list.names, (size_t)list.count, sizeof list.names[0], by_name);
     initial_name(&list, file, name);
-    if (!choose(save, &list, name)) {
+    if (!save) {
+        picked = rr_system_pick_save(name, sizeof name);
+    }
+    if (picked < 0) {
+        picked = choose(save, &list, name);
+    }
+    if (!picked) {
         hle_ret(c, 0, 1);
         return;
     }

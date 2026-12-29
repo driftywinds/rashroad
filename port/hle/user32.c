@@ -178,6 +178,7 @@ static UHook g_hook[8];
 static UProp g_prop[UPROP_MAX];
 static uint32_t g_class_atom = 0xC000u;
 static uint32_t g_focus;
+static int g_typing; /* something on the screen takes text */
 /* Each guest thread has its own message queue, as on Windows (one array, entries tagged with the
  * thread). The game's music thread runs its own GetMessage loop and must not see the main
  * thread's keys, paints or quit messages. */
@@ -744,7 +745,7 @@ static int key_down(uint32_t vk)
     return rr_video_key_down((int)vk);
 }
 
-static int vk_to_char(uint32_t vk, uint32_t lparam, uint32_t *out)
+static int vk_to_char_any(uint32_t vk, uint32_t lparam, uint32_t *out)
 {
     int shift = key_down(0x10);
     int caps = key_down(0x14);
@@ -808,9 +809,16 @@ static int vk_to_char(uint32_t vk, uint32_t lparam, uint32_t *out)
     return 0;
 }
 
+static int vk_to_char(uint32_t vk, uint32_t lparam, uint32_t *out)
+{
+    /* see pump_platform: typed characters arrive as RR_VEVT_CHAR */
+    return vk_to_char_any(vk, lparam, out) && (!g_typing || *out < 0x20u);
+}
+
 /* Forward declarations for callbacks used by the pump. */
 static uint32_t send_to_window(Cpu *c, UWin *w, uint32_t msg, uint32_t wp, uint32_t lp);
 static uint32_t call_hooks_key(Cpu *c, uint32_t vk, uint32_t lparam, int is_down);
+static void update_typing(int tapped);
 
 static uint32_t focused_window(void)
 {
@@ -893,6 +901,7 @@ void rr_modal_finished(void)
 static void pump_platform(Cpu *c)
 {
     RrVideoEvent ev;
+    int tapped = 0;
     if (g_ui_tid && k32_current_tid() != g_ui_tid) {
         return;
     }
@@ -994,9 +1003,18 @@ static void pump_platform(Cpu *c)
                 queue_push(w->hwnd, UW_MSG_MOUSEWHEEL, wp, ((uint32_t)(uint16_t)ev.y << 16) | (uint16_t)ev.x);
             }
         }
-        /* RR_VEVT_CHAR is intentionally not queued twice: TranslateMessage synthesises
-         * WM_CHAR from WM_KEYDOWN (classic Windows behaviour). */
+        /* While something takes text, the characters come from the platform: only it knows the keyboard
+         * layout, and an on-screen keyboard has no Shift key to look at. vk_to_char leaves them out then.
+         * Otherwise TranslateMessage makes WM_CHAR from WM_KEYDOWN (classic Windows behaviour). */
+        if (ev.type == RR_VEVT_CHAR && g_typing && ev.key >= 0x20 && ev.key < 0x7f) {
+            uint32_t target = focused_window();
+            if (target) {
+                queue_push(target, UW_MSG_CHAR, (uint32_t)ev.key, 1u);
+            }
+        }
+        tapped |= ev.type == RR_VEVT_MOUSEUP;
     }
+    update_typing(tapped);
 }
 
 static uint32_t call_hooks_key(Cpu *c, uint32_t vk, uint32_t lparam, int is_down)
@@ -1021,6 +1039,49 @@ static uint32_t call_hooks_key(Cpu *c, uint32_t vk, uint32_t lparam, int is_down
         }
     }
     return 0;
+}
+
+/* ---- typing: names in the menus and in dialogs ------------------------------------- */
+
+/* The menus' own text field (0x42b1b0 starts it, 0x42aff0 takes the characters): a flag and the text,
+ * which ends with '|' as the cursor. */
+#define GAME_TYPING 0x005abcf0u
+#define GAME_TYPED  0x00604440u
+
+/* The text being typed, or NULL when nothing takes text. */
+static const char *typed_text(void)
+{
+    static char text[256];
+    UWin *f = win_from(g_focus);
+    if (rd8(GAME_TYPING)) {
+        size_t n;
+        read_guest_str(GAME_TYPED, text, sizeof(text) - 1u);
+        n = strlen(text);
+        if (n > 0 && text[n - 1] == '|') {
+            text[n - 1] = 0;
+        }
+        return text;
+    }
+    if (f && f->in_use && f->builtin_kind == 2 && f->enabled && f->visible) {
+        snprintf(text, sizeof(text), "%s", f->title);
+        return text;
+    }
+    return NULL;
+}
+
+/* Shows the on-screen keyboard while something takes text and hides it afterwards. */
+static void update_typing(int tapped)
+{
+    const char *text = typed_text();
+    if (text && (!g_typing || tapped)) {
+        rr_video_text_input(1); /* again after a tap: the player may have closed the keyboard */
+    } else if (!text && g_typing) {
+        rr_video_text_input(0);
+    }
+    if (text || g_typing) {
+        rr_video_typed(text);
+    }
+    g_typing = text != NULL;
 }
 
 /* FNV-1a over a guest string. */
@@ -2160,6 +2221,23 @@ void hle_user32_RegisterClassA(Cpu *c)
     RET(cl->atom, 1);
 }
 
+/* The menus keep one Y/N string per situation, saying which entries work (0x45bad0). In a Big Game that was
+ * never saved, 0x5a1774 switches Save Game off, although its handler (0x45ade0) asks for a name in that case.
+ * Players take the dead button for a broken one, so that situation uses the string for a saved game too.
+ * They differ in no other entry. */
+static void allow_first_save(void)
+{
+    if (rd32(0x005a1774u) != rd32(0x005a1770u)) {
+        char off[16];
+        char on[16];
+        read_guest_str(rd32(0x005a1774u), off, sizeof(off));
+        read_guest_str(rd32(0x005a1770u), on, sizeof(on));
+        if (strcmp(off, "YNYYYNYY") == 0 && strcmp(on, "YYYYYNYY") == 0) {
+            wr32(0x005a1774u, rd32(0x005a1770u));
+        }
+    }
+}
+
 void hle_user32_CreateWindowExA(Cpu *c)
 {
     uint32_t exstyle = ARG(0);
@@ -2177,6 +2255,7 @@ void hle_user32_CreateWindowExA(Cpu *c)
     char clsname[64];
     char title[256];
     uint32_t hwnd;
+    allow_first_save();
     if (cls < 0x10000u) {
         cl = class_by_atom(cls);
     } else if (read_guest_str(cls, clsname, sizeof(clsname))) {

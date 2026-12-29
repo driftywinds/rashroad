@@ -4,6 +4,7 @@ import android.app.AlertDialog;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
+import android.provider.DocumentsContract;
 import android.util.Log;
 import android.widget.Button;
 import android.widget.LinearLayout;
@@ -28,6 +29,7 @@ import java.nio.charset.StandardCharsets;
 public class RoadRashActivity extends SDLActivity {
     private static final String TAG = "RoadRash";
     private static final int REQUEST_IMPORT = 0x5252;
+    private static final int REQUEST_SAVE = 0x5253;
     private static final String PREF_NO_VIDEOS = "no_videos";
     private static final int MAX_SHARED_LOG = 60_000;
     private static volatile boolean sImportRunning = false;
@@ -201,9 +203,51 @@ public class RoadRashActivity extends SDLActivity {
         }
     }
 
+    /**
+     * Opens the system's file chooser at the app's saved games. Called by android_app.c on the game's
+     * thread; the answer goes to nativeSavePicked: a name, null = cancelled, "" = there is no file chooser.
+     */
+    @SuppressWarnings("unused")
+    public void pickSave() {
+        final Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*"); // saves have no registered type
+        intent.putExtra(DocumentsContract.EXTRA_INITIAL_URI, SaveProvider.folderUri());
+        runOnUiThread(() -> {
+            try {
+                startActivityForResult(intent, REQUEST_SAVE);
+            } catch (android.content.ActivityNotFoundException e) {
+                Log.e(TAG, "no document picker available", e);
+                nativeSavePicked(""); // the game shows its own list
+            }
+        });
+    }
+
+    private void savePicked(final Uri uri) {
+        if (uri == null) {
+            nativeSavePicked(null);
+            return;
+        }
+        final android.content.Context context = getApplicationContext();
+        new Thread(() -> { // the file may be on a network drive
+            String name = null;
+            try {
+                name = SaveProvider.take(context, uri);
+            } catch (IOException | RuntimeException e) {
+                Log.e(TAG, "cannot use the chosen save", e);
+                runOnUiThread(() -> Toast.makeText(context, R.string.save_unusable, Toast.LENGTH_LONG).show());
+            }
+            nativeSavePicked(name);
+        }, "RoadRashSave").start();
+    }
+
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQUEST_SAVE) {
+            savePicked(resultCode == RESULT_OK && data != null ? data.getData() : null);
+            return;
+        }
         if (requestCode != REQUEST_IMPORT) {
             return;
         }
@@ -281,4 +325,5 @@ public class RoadRashActivity extends SDLActivity {
     private static native void nativeSetPaths(String filesDir);
     private static native void nativeSetPaused(boolean paused);
     private static native void nativeSetDataReady();
+    private static native void nativeSavePicked(String name);
 }

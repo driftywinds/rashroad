@@ -9,7 +9,8 @@ struct SDL_Renderer;
 
 typedef enum {
     RR_OPT_WIDESCREEN,
-    RR_OPT_VOLUME, /* opens the page with the three below */
+    RR_OPT_VOLUME, /* opens the page with the three volumes */
+    RR_OPT_TOUCH,  /* opens the page for the touch controls; only on a touch device */
     RR_OPT_MASTER,
     RR_OPT_MUSIC,
     RR_OPT_SOUNDS,
@@ -18,8 +19,10 @@ typedef enum {
 
 int rr_options_get(RrOption option);
 /* w, h: window size in pixels; left, right: unusable borders (camera cut-outs);
- * alpha: how visible the button is, 0 = hidden and not clickable. */
-void rr_options_layout(int w, int h, int left, int right, float alpha);
+ * alpha: how visible the button is, 0 = hidden and not clickable; touch: the device is played by touch. */
+void rr_options_layout(int w, int h, int left, int right, float alpha, int touch);
+/* A line at the top of the screen for ms milliseconds, or until the next call when ms is 0. "" takes it away. */
+void rr_options_banner(const char *text, int ms);
 void rr_options_draw(struct SDL_Renderer *renderer);
 /* A finger or the mouse, in window coordinates from 0 to 1. Returns 1 when it was for the options. */
 int rr_options_pointer(RrTouchKind kind, uint64_t id, float x, float y);

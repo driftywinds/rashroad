@@ -13,7 +13,7 @@
 extern const unsigned char gdi_font_roboto_condensed_bold[];
 
 typedef enum { KIND_TOGGLE, KIND_PAGE, KIND_SLIDER } Kind;
-enum { PAGE_MAIN, PAGE_VOLUME };
+enum { PAGE_MAIN, PAGE_VOLUME, PAGE_TOUCH };
 
 typedef struct {
     const char *key;   /* name in the settings file, NULL = nothing to store */
@@ -27,6 +27,7 @@ typedef struct {
 static Row g_rows[RR_OPT_COUNT] = {
     { "widescreen", "Widescreen", "Stretch the picture to fill the whole screen", PAGE_MAIN, KIND_TOGGLE, 0 },
     { NULL, "Volume", "Master, music and game sounds", PAGE_MAIN, KIND_PAGE, PAGE_VOLUME },
+    { NULL, "Customise touch controls", "Move the race buttons and change their size", PAGE_MAIN, KIND_PAGE, PAGE_TOUCH },
     { "volume_master", "Master", "", PAGE_VOLUME, KIND_SLIDER, 100 },
     { "volume_music", "Music", "", PAGE_VOLUME, KIND_SLIDER, 100 },
     { "volume_sounds", "Game sounds", "", PAGE_VOLUME, KIND_SLIDER, 100 },
@@ -39,7 +40,8 @@ static Row g_rows[RR_OPT_COUNT] = {
 #define BUTTON_R 0.055f
 #define DRAG_START 0.03f
 
-enum { HIT_NONE = -1, HIT_OUTSIDE = -2, HIT_PANEL = -3, HIT_DONE = -4, HIT_BACK = -5 }; /* 0.. = row */
+enum { HIT_NONE = -1, HIT_OUTSIDE = -2, HIT_PANEL = -3, HIT_DONE = -4, HIT_BACK = -5, /* 0.. = row */
+       HIT_RESET = -6, HIT_SIZE = -7, HIT_ALL = -8, HIT_BUTTON = -100 /* and below: touch control n = HIT_BUTTON - hit */ };
 
 typedef struct { float x, y, w, h; } Box;
 
@@ -56,6 +58,17 @@ static uint64_t g_held_id;
 static int g_held_hit;
 static int g_dragging;
 static float g_down_x, g_down_y;
+
+/* The page for the touch controls: a small bar, and the controls themselves to drag. */
+static int g_touch;            /* the device is played by touch */
+static int g_marked = -1;      /* the control the size slider is for; -1 = all */
+static float g_bar_x = 0.5f;   /* centre of the bar, 0..1 of the window */
+static float g_bar_y = 0.42f;
+static float g_grab_x, g_grab_y; /* from the finger to the centre of what it drags */
+
+/* A line of text at the top of the screen. */
+static char g_banner[160];
+static Uint64 g_banner_end;    /* 0 = until it is taken away */
 
 static SDL_Texture *g_atlas;
 static int g_atlas_px;
@@ -95,6 +108,7 @@ static void load(void)
             g_px = x;
             g_py = y;
         }
+        rr_touch_read(line, eq);
         for (i = 0; i < RR_OPT_COUNT; i++) {
             if (g_rows[i].key && strcmp(line, g_rows[i].key) == 0) {
                 int max = g_rows[i].kind == KIND_SLIDER ? 100 : 1;
@@ -124,6 +138,7 @@ static void save(void)
     if (g_moved) {
         fprintf(f, "button=%.4f %.4f\n", (double)g_px, (double)g_py);
     }
+    rr_touch_write(f);
     fclose(f);
 }
 
@@ -134,9 +149,10 @@ int rr_options_get(RrOption option)
 }
 
 /* ---- places ---- */
-void rr_options_layout(int w, int h, int left, int right, float alpha)
+void rr_options_layout(int w, int h, int left, int right, float alpha, int touch)
 {
     load();
+    g_touch = touch;
     g_w = w;
     g_h = h;
     g_left = left;
@@ -168,6 +184,11 @@ static float unit(void)
     return u < by_width ? u : by_width;
 }
 
+static int row_shown(int i, int page)
+{
+    return g_rows[i].page == page && (i != RR_OPT_TOUCH || g_touch);
+}
+
 /* Which place row i has on its page; for RR_OPT_COUNT, how many rows the open page has. */
 static int row_place(int i)
 {
@@ -175,7 +196,7 @@ static int row_place(int i)
     int n = 0;
     int k;
     for (k = 0; k < i; k++) {
-        n += g_rows[k].page == page;
+        n += row_shown(k, page);
     }
     return n;
 }
@@ -238,9 +259,99 @@ static int in_box(Box b, float x, float y)
     return x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h;
 }
 
+/* ---- the page for the touch controls ---- */
+static Box bar_box(void)
+{
+    float u = unit();
+    Box b;
+    b.w = 84.0f * u;
+    b.h = 37.0f * u;
+    b.x = SDL_clamp(g_bar_x * (float)g_w - b.w * 0.5f, 0.0f, (float)g_w - b.w);
+    b.y = SDL_clamp(g_bar_y * (float)g_h - b.h * 0.5f, 0.0f, (float)g_h - b.h);
+    return b;
+}
+
+static Box bar_track(void)
+{
+    float u = unit();
+    Box p = bar_box();
+    Box b = { p.x + 5.0f * u, p.y + 19.0f * u, p.w - 10.0f * u, 1.6f * u };
+    return b;
+}
+
+/* RESET, CANCEL, SAVE */
+static Box bar_push(int i)
+{
+    float u = unit();
+    Box p = bar_box();
+    Box b = { p.x + (4.0f + 26.0f * (float)i) * u, p.y + 25.0f * u, 24.0f * u, 9.5f * u };
+    return b;
+}
+
+static Box bar_all(void)
+{
+    float u = unit();
+    Box p = bar_box();
+    Box b = { p.x + p.w - 28.0f * u, p.y + 7.0f * u, 24.0f * u, 7.5f * u };
+    return b;
+}
+
+static int touch_hit(float x, float y)
+{
+    Box slider = bar_track();
+    int i;
+    if (in_box(bar_box(), x, y)) {
+        slider.y -= 4.0f * unit();
+        slider.h += 8.0f * unit();
+        return in_box(bar_push(0), x, y) ? HIT_RESET
+             : in_box(bar_push(1), x, y) ? HIT_BACK
+             : in_box(bar_push(2), x, y) ? HIT_DONE
+             : g_marked >= 0 && in_box(bar_all(), x, y) ? HIT_ALL
+             : in_box(slider, x, y) ? HIT_SIZE : HIT_PANEL;
+    }
+    i = rr_touch_at(x / (float)g_w, y / (float)g_h);
+    return i >= 0 ? HIT_BUTTON - i : HIT_OUTSIDE;
+}
+
+static void touch_drag(float px, float py)
+{
+    if (g_held_hit <= HIT_BUTTON) {
+        rr_touch_move(HIT_BUTTON - g_held_hit, px + g_grab_x, py + g_grab_y);
+    } else if (g_held_hit == HIT_SIZE) { /* 50% to 200%, in steps of 5 */
+        Box t = bar_track();
+        float v = SDL_clamp((px - t.x) / t.w, 0.0f, 1.0f);
+        rr_touch_resize(g_marked, 50 + 5 * (int)(v * 30.0f + 0.5f));
+    } else if (g_held_hit == HIT_PANEL) { /* the bar itself, when it covers something */
+        g_bar_x = (px + g_grab_x) / (float)g_w;
+        g_bar_y = (py + g_grab_y) / (float)g_h;
+    }
+    g_dirty = 1;
+}
+
+static void touch_down(float px, float py)
+{
+    if (g_held_hit <= HIT_BUTTON) {
+        float x;
+        float y;
+        g_marked = HIT_BUTTON - g_held_hit;
+        rr_touch_center(g_marked, &x, &y);
+        g_grab_x = x - px;
+        g_grab_y = y - py;
+    } else if (g_held_hit == HIT_PANEL) {
+        Box b = bar_box();
+        g_grab_x = b.x + b.w * 0.5f - px;
+        g_grab_y = b.y + b.h * 0.5f - py;
+    } else if (g_held_hit == HIT_SIZE) {
+        touch_drag(px, py);
+    }
+}
+
 static int panel_hit(float x, float y)
 {
     int i;
+    if (g_page == PAGE_TOUCH) {
+        return touch_hit(x, y);
+    }
     if (!in_box(panel_box(), x, y)) {
         return HIT_OUTSIDE;
     }
@@ -251,7 +362,7 @@ static int panel_hit(float x, float y)
         return HIT_BACK;
     }
     for (i = 0; i < RR_OPT_COUNT; i++) {
-        if (g_rows[i].page == g_page && in_box(row_box(i), x, y)) {
+        if (row_shown(i, g_page) && in_box(row_box(i), x, y)) {
             return i;
         }
     }
@@ -296,6 +407,9 @@ void rr_options_back(void)
     if (g_page == PAGE_MAIN) {
         rr_options_close();
     } else {
+        if (g_page == PAGE_TOUCH) {
+            rr_touch_edit_cancel();
+        }
         g_page = PAGE_MAIN;
         g_held = 0;
         g_dirty = 1;
@@ -313,7 +427,12 @@ static void slide(int i, float px)
 
 int rr_options_take_dirty(void)
 {
-    int d = g_dirty;
+    int d;
+    if (g_banner[0] && g_banner_end && SDL_GetTicks() >= g_banner_end) {
+        g_banner[0] = 0;
+        g_dirty = 1;
+    }
+    d = g_dirty;
     g_dirty = 0;
     return d;
 }
@@ -336,6 +455,8 @@ int rr_options_pointer(RrTouchKind kind, uint64_t id, float x, float y)
             g_dirty = 1;
             if (g_held_hit >= 0 && g_rows[g_held_hit].kind == KIND_SLIDER) {
                 slide(g_held_hit, px);
+            } else if (g_open && g_page == PAGE_TOUCH) {
+                touch_down(px, py);
             }
         }
         return 1;
@@ -348,6 +469,21 @@ int rr_options_pointer(RrTouchKind kind, uint64_t id, float x, float y)
         if (kind == RR_TOUCH_UP) {
             g_held = 0;
             save();
+        }
+        return 1;
+    }
+    if (g_open && g_page == PAGE_TOUCH && (g_held_hit <= HIT_BUTTON || g_held_hit == HIT_SIZE || g_held_hit == HIT_PANEL)) {
+        float dx = px - g_down_x;
+        float dy = py - g_down_y;
+        float far = 0.015f * (float)g_h; /* a tap only selects the control */
+        if (g_held_hit == HIT_SIZE || g_dragging || dx * dx + dy * dy > far * far) {
+            g_dragging = 1;
+            touch_drag(px, py);
+        }
+        if (kind == RR_TOUCH_UP) {
+            g_held = 0;
+            g_dragging = 0;
+            g_dirty = 1;
         }
         return 1;
     }
@@ -381,11 +517,27 @@ int rr_options_pointer(RrTouchKind kind, uint64_t id, float x, float y)
         } else if (panel_hit(px, py) == g_held_hit) {
             if (g_held_hit >= 0 && g_rows[g_held_hit].kind == KIND_PAGE) {
                 g_page = g_rows[g_held_hit].value;
+                if (g_page == PAGE_TOUCH) {
+                    g_marked = -1;
+                    rr_touch_edit_begin();
+                }
             } else if (g_held_hit >= 0) {
                 g_rows[g_held_hit].value = !g_rows[g_held_hit].value;
                 save();
             } else if (g_held_hit == HIT_BACK) {
                 rr_options_back();
+            } else if (g_held_hit == HIT_RESET) {
+                rr_touch_reset();
+                g_marked = -1;
+            } else if (g_held_hit == HIT_ALL) {
+                g_marked = -1;
+            } else if (g_page == PAGE_TOUCH) {
+                if (g_held_hit == HIT_DONE) {
+                    save();
+                    g_page = PAGE_MAIN;
+                } else {
+                    g_marked = -1; /* a tap beside everything */
+                }
             } else if (g_held_hit == HIT_DONE || g_held_hit == HIT_OUTSIDE) {
                 rr_options_close();
             }
@@ -561,6 +713,81 @@ static void draw_push(SDL_Renderer *r, Box b, const char *label, int hit)
               b.y + b.h * 0.5f, 5.5f * u, white);
 }
 
+static void draw_touch_page(SDL_Renderer *r)
+{
+    float u = unit();
+    Box p = bar_box();
+    Box edge = { p.x - 0.4f * u, p.y - 0.4f * u, p.w + 0.8f * u, p.h + 0.8f * u };
+    Box t = bar_track();
+    Box full = t;
+    Box knob;
+    SDL_FRect all = { 0, 0, (float)g_w, (float)g_h };
+    int size = rr_touch_size(g_marked);
+    char text[64];
+    SDL_SetRenderDrawColor(r, 0, 0, 0, 110);
+    SDL_RenderFillRect(r, &all);
+    rr_touch_draw(r, g_marked);
+    SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+    fill_round(r, edge, 3.4f * u, orange);
+    fill_round(r, p, 3.0f * u, rgba(0.09f, 0.09f, 0.12f, 0.92f));
+    if (!ensure_font(r, (int)SDL_clamp(7.0f * u, 12.0f, 72.0f))) {
+        return;
+    }
+    draw_text(r, "Drag a button to move it. Tap it to size only that one.", p.x + 5.0f * u, p.y + 4.6f * u, 3.7f * u, dim);
+    snprintf(text, sizeof text, "Size: %s  %d%%", g_marked >= 0 ? rr_touch_name(g_marked) : "all buttons", size);
+    draw_text(r, text, p.x + 5.0f * u, p.y + 11.0f * u, 5.5f * u, white);
+    if (g_marked >= 0) {
+        draw_push(r, bar_all(), "All", HIT_ALL);
+    }
+    full.w = t.w * SDL_clamp((float)(size - 50) / 150.0f, 0.0f, 1.0f);
+    fill_round(r, t, t.h * 0.5f, off);
+    if (full.w > full.h) {
+        fill_round(r, full, full.h * 0.5f, orange);
+    }
+    knob.x = t.x + full.w - 2.6f * u;
+    knob.y = t.y + t.h * 0.5f - 2.6f * u;
+    knob.w = knob.h = 5.2f * u;
+    fill_round(r, knob, 2.6f * u, white);
+    draw_push(r, bar_push(0), "RESET", HIT_RESET);
+    draw_push(r, bar_push(1), "CANCEL", HIT_BACK);
+    draw_push(r, bar_push(2), "SAVE", HIT_DONE);
+}
+
+static void draw_banner(SDL_Renderer *r)
+{
+    float u = unit();
+    float size = 5.5f * u;
+    float w;
+    Box b;
+    if (!ensure_font(r, (int)SDL_clamp(7.0f * u, 12.0f, 72.0f))) {
+        return;
+    }
+    w = text_width(g_banner, size / (float)g_atlas_px);
+    b.w = w + 8.0f * u;
+    b.h = 10.0f * u;
+    b.x = ((float)g_w - b.w) * 0.5f;
+    b.y = 2.0f * u;
+    fill_round(r, b, 3.0f * u, rgba(0.09f, 0.09f, 0.12f, 0.94f));
+    draw_text(r, g_banner, b.x + 4.0f * u, b.y + b.h * 0.5f, size, white);
+}
+
+void rr_options_banner(const char *text, int ms)
+{
+    size_t n = 0;
+    if (!text) {
+        text = "";
+    }
+    if (ms == 0 && strcmp(text, g_banner) == 0) {
+        return;
+    }
+    for (; text[n] && n + 1 < sizeof g_banner; n++) {
+        g_banner[n] = text[n] >= 32 && text[n] < 127 ? text[n] : '?'; /* what the font has */
+    }
+    g_banner[n] = 0;
+    g_banner_end = ms > 0 ? SDL_GetTicks() + (Uint64)ms : 0;
+    g_dirty = 1;
+}
+
 static void draw_panel(SDL_Renderer *r)
 {
     float u = unit();
@@ -577,7 +804,7 @@ static void draw_panel(SDL_Renderer *r)
     }
     draw_text(r, g_page == PAGE_VOLUME ? "VOLUME" : "OPTIONS", p.x + 6.0f * u, p.y + 8.0f * u, 7.0f * u, orange);
     for (i = 0; i < RR_OPT_COUNT; i++) {
-        if (g_rows[i].page == g_page) {
+        if (row_shown(i, g_page)) {
             draw_row(r, i);
         }
     }
@@ -589,14 +816,21 @@ static void draw_panel(SDL_Renderer *r)
 
 void rr_options_draw(SDL_Renderer *r)
 {
-    if (g_w <= 0 || (!g_open && g_alpha <= 0.0f)) {
+    if (g_w <= 0 || (!g_open && g_alpha <= 0.0f && !g_banner[0])) {
         return;
     }
     SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
-    if (g_open) {
+    if (g_open && g_page == PAGE_TOUCH) {
+        draw_touch_page(r);
+    } else if (g_open) {
         draw_panel(r);
     } else {
-        draw_button(r);
+        if (g_alpha > 0.0f) {
+            draw_button(r);
+        }
+        if (g_banner[0]) {
+            draw_banner(r);
+        }
     }
     SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_NONE);
 }

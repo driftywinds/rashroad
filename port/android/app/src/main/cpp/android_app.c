@@ -4,6 +4,9 @@
 #include "android_lifecycle.h"
 #include "api.h"
 #include "audio_mix.h"
+#include "hle.h"
+#include "modal.h"
+#include "video.h"
 #include "winmm_timer.h"
 
 #include <SDL3/SDL.h>
@@ -172,6 +175,62 @@ void rr_android_install_soundfont(void)
     SDL_free(data);
 }
 
+/* ---- the system's file chooser for saved games -------------------------------------------- */
+
+enum { PICK_WAITING, PICK_CANCELLED, PICK_CHOSEN, PICK_NO_CHOOSER };
+static _Atomic int g_pick;
+static char g_picked[RR_SAVE_NAME_MAX]; /* written before g_pick says PICK_CHOSEN */
+
+/* comdlg32.c, on the game's thread with the guest lock held. The activity answers through
+ * nativeSavePicked. Returns 1 with the save's name without extension, 0 when cancelled, -1 when this
+ * device has no file chooser. */
+int rr_android_pick_save(char *name, size_t cap)
+{
+    JNIEnv *env = (JNIEnv *)SDL_GetAndroidJNIEnv();
+    jobject activity = (jobject)SDL_GetAndroidActivity();
+    jclass cls;
+    jmethodID pick;
+    int opened = 0;
+    int answer;
+    int quit = 0;
+    if (!env || !activity) {
+        return -1;
+    }
+    cls = (*env)->GetObjectClass(env, activity);
+    pick = (*env)->GetMethodID(env, cls, "pickSave", "()V");
+    atomic_store_explicit(&g_pick, PICK_WAITING, memory_order_release);
+    if (pick) {
+        (*env)->CallVoidMethod(env, activity, pick);
+        opened = 1;
+    }
+    if ((*env)->ExceptionCheck(env)) {
+        (*env)->ExceptionDescribe(env);
+        (*env)->ExceptionClear(env);
+        opened = 0;
+    }
+    (*env)->DeleteLocalRef(env, cls);
+    (*env)->DeleteLocalRef(env, activity);
+    if (!opened) {
+        return -1;
+    }
+    while ((answer = atomic_load_explicit(&g_pick, memory_order_acquire)) == PICK_WAITING && !quit) {
+        RrVideoEvent ev;
+        rr_video_pump(); /* SDL stops here while the chooser covers the app */
+        while (rr_video_poll_event(&ev)) {
+            quit |= ev.type == RR_VEVT_QUIT;
+        }
+        hle_sleep_blocking(20);
+    }
+    if (quit) {
+        rr_modal_close_requested();
+    }
+    if (answer != PICK_CHOSEN) {
+        return answer == PICK_NO_CHOOSER ? -1 : 0;
+    }
+    snprintf(name, cap, "%s", g_picked);
+    return 1;
+}
+
 /* ---- JNI entry points for com.roadrash.port.RoadRashActivity ---------------------------- */
 
 JNIEXPORT void JNICALL Java_com_roadrash_port_RoadRashActivity_nativeSetPaths(
@@ -207,4 +266,24 @@ JNIEXPORT void JNICALL Java_com_roadrash_port_RoadRashActivity_nativeSetDataRead
     (void)env;
     (void)clazz;
     atomic_store_explicit(&g_data_ready, 1, memory_order_release);
+}
+
+/* The answer to pickSave: a save in filesDir/saves or in the game folder, without extension; null = cancelled,
+ * "" = this device has no file chooser. */
+JNIEXPORT void JNICALL Java_com_roadrash_port_RoadRashActivity_nativeSavePicked(
+    JNIEnv *env, jclass clazz, jstring name)
+{
+    const char *utf = name ? (*env)->GetStringUTFChars(env, name, NULL) : NULL;
+    int answer = PICK_CANCELLED;
+    (void)clazz;
+    if (utf) {
+        if (!*utf) {
+            answer = PICK_NO_CHOOSER;
+        } else if (strlen(utf) < sizeof(g_picked)) {
+            snprintf(g_picked, sizeof(g_picked), "%s", utf);
+            answer = PICK_CHOSEN;
+        }
+        (*env)->ReleaseStringUTFChars(env, name, utf);
+    }
+    atomic_store_explicit(&g_pick, answer, memory_order_release);
 }

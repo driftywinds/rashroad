@@ -475,6 +475,9 @@ static int picker_step(Picker *k, const In *in)
         if (inside(&k->btn[1], in->x, in->y)) {
             return 0;
         }
+        if (k->save && inside(&k->field, in->x, in->y)) {
+            rr_video_text_input(1); /* the player may have closed the on-screen keyboard */
+        }
         if (inside(&k->rows, in->x, in->y)) {
             int row = k->top + (in->y - k->rows.t) / ROW_H;
             if (row < k->count) {
@@ -516,11 +519,17 @@ int rr_modal_pick(int save, const char *title, const char *note, const RrSaveEnt
     while (r < 0) {
         In in;
         picker_draw(&k);
+        if (save) {
+            rr_video_typed(k.name);
+        }
         while (!next_input(&in, save)) {
         }
         r = picker_step(&k, &in);
     }
     rr_video_text_input(0);
+    if (save) {
+        rr_video_typed(NULL);
+    }
     gdi_ui_end(saved);
     rr_modal_finished();
     return r;

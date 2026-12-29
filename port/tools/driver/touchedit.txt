@@ -1,0 +1,30 @@
+# the page for the touch controls: RR_TOUCH=1 RR_WINDOW_SIZE=1600x720. Moves KICK, makes it larger, saves; then a race
+6000 key down 32
+6100 key up 32
+0 text Electronic Arts
+800 key down 32
+900 key up 32
+3000 touch down 135 90
+3100 touch up 135 90
+5000 touch down 500 640
+5100 touch up 500 640
+7000 window down 162 550
+7200 window move 250 500
+7400 window move 330 700
+7600 window up 330 700
+9000 window down 500 455
+9200 window move 560 455
+9400 window up 560 455
+11000 window down 600 555
+11100 window up 600 555
+13000 touch down 640 850
+13100 touch up 640 850
+15000 mouse move 60 431
+15500 mouse down 0
+15650 mouse up 0
+17500 mouse move 40 431
+18000 mouse down 0
+18150 mouse up 0
+20000 mouse move 40 431
+20500 mouse down 0
+20650 mouse up 0

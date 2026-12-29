@@ -13,24 +13,39 @@ typedef struct {
     Shape shape;
     int side;       /* 0 = x from the left edge, 1 = from the right edge */
     float x, y, r;  /* in window heights; y from the bottom */
+    const char *key; /* name in the settings file */
     float cx, cy, cr; /* pixels, set by rr_touch_layout */
     int fingers;
 } Button;
 
+/* What the player can change. */
+typedef struct {
+    int side;
+    float x, y;
+    float scale;    /* of the default radius */
+} Place;
+
+/* Fighting is on the left, so the right thumb can stay on GAS. */
 static Button g_buttons[] = {
-    { 'A',  "TURN L",   SHAPE_LEFT,  0, 0.17f, 0.20f, 0.135f, 0, 0, 0, 0 },
-    { 'D',  "TURN R",   SHAPE_RIGHT, 0, 0.47f, 0.20f, 0.135f, 0, 0, 0, 0 },
-    { 'W',  "GAS",      SHAPE_TEXT,  1, 0.18f, 0.20f, 0.145f, 0, 0, 0, 0 },
-    { 'S',  "BRAKE",    SHAPE_TEXT,  1, 0.46f, 0.15f, 0.105f, 0, 0, 0, 0 },
-    { 0x26, "SWING",    SHAPE_TEXT,  1, 0.13f, 0.47f, 0.095f, 0, 0, 0, 0 },
-    { 0x28, "KICK",     SHAPE_TEXT,  1, 0.36f, 0.40f, 0.095f, 0, 0, 0, 0 },
-    { 0x20, "BACKHAND", SHAPE_TEXT,  1, 0.13f, 0.69f, 0.095f, 0, 0, 0, 0 },
-    { 0xa0, "NITRO",    SHAPE_TEXT,  0, 0.13f, 0.47f, 0.095f, 0, 0, 0, 0 },
-    { 'F',  "DISMOUNT", SHAPE_TEXT,  0, 0.11f, 0.90f, 0.070f, 0, 0, 0, 0 },
-    { 0x1b, "ESC",      SHAPE_TEXT,  1, 0.09f, 0.91f, 0.060f, 0, 0, 0, 0 },
+    { 'A',  "TURN L",   SHAPE_LEFT,  0, 0.17f, 0.20f, 0.135f, "touch_left", 0, 0, 0, 0 },
+    { 'D',  "TURN R",   SHAPE_RIGHT, 0, 0.47f, 0.20f, 0.135f, "touch_right", 0, 0, 0, 0 },
+    { 'W',  "GAS",      SHAPE_TEXT,  1, 0.18f, 0.20f, 0.145f, "touch_gas", 0, 0, 0, 0 },
+    { 'S',  "BRAKE",    SHAPE_TEXT,  1, 0.46f, 0.15f, 0.105f, "touch_brake", 0, 0, 0, 0 },
+    { 0x26, "SWING",    SHAPE_TEXT,  0, 0.13f, 0.47f, 0.095f, "touch_swing", 0, 0, 0, 0 },
+    { 0x28, "KICK",     SHAPE_TEXT,  0, 0.36f, 0.45f, 0.095f, "touch_kick", 0, 0, 0, 0 },
+    { 0x20, "BACKHAND", SHAPE_TEXT,  0, 0.13f, 0.69f, 0.095f, "touch_backhand", 0, 0, 0, 0 },
+    { 0xa0, "NITRO",    SHAPE_TEXT,  1, 0.13f, 0.47f, 0.095f, "touch_nitro", 0, 0, 0, 0 },
+    { 'F',  "DISMOUNT", SHAPE_TEXT,  0, 0.11f, 0.90f, 0.070f, "touch_dismount", 0, 0, 0, 0 },
+    { 0x1b, "ESC",      SHAPE_TEXT,  1, 0.09f, 0.91f, 0.060f, "touch_esc", 0, 0, 0, 0 },
 };
 #define BUTTONS ((int)(sizeof(g_buttons) / sizeof(g_buttons[0])))
 #define FINGERS 10
+#define SCALE_MIN 0.5f
+#define SCALE_MAX 2.0f
+
+static Place g_place[BUTTONS];
+static Place g_before[BUTTONS]; /* as they were when editing began */
+static int g_placed;
 
 static struct {
     int used;
@@ -39,23 +54,145 @@ static struct {
 } g_finger[FINGERS];
 static int g_w = 1;
 static int g_h = 1;
+static int g_left;
+static int g_right;
+
+static float limit(float v, float lo, float hi)
+{
+    return v < lo ? lo : v > hi ? hi : v;
+}
+
+void rr_touch_reset(void)
+{
+    int i;
+    for (i = 0; i < BUTTONS; i++) {
+        g_place[i].side = g_buttons[i].side;
+        g_place[i].x = g_buttons[i].x;
+        g_place[i].y = g_buttons[i].y;
+        g_place[i].scale = 1.0f;
+    }
+    g_placed = 1;
+}
+
+/* Pixels from the stored places. A button is always completely on the screen. */
+static void apply(void)
+{
+    int i;
+    if (!g_placed) {
+        rr_touch_reset();
+    }
+    for (i = 0; i < BUTTONS; i++) {
+        Button *b = &g_buttons[i];
+        const Place *p = &g_place[i];
+        float x = p->x * (float)g_h;
+        b->cr = b->r * p->scale * (float)g_h;
+        b->cx = limit(p->side ? (float)(g_w - g_right) - x : (float)g_left + x,
+                      (float)g_left + b->cr, (float)(g_w - g_right) - b->cr);
+        b->cy = limit((float)g_h * (1.0f - p->y), b->cr, (float)g_h - b->cr);
+    }
+}
 
 void rr_touch_layout(int w, int h, int left, int right)
 {
-    int i;
     g_w = w > 0 ? w : 1;
     g_h = h > 0 ? h : 1;
+    g_left = left;
+    g_right = right;
+    apply();
+}
+
+/* ---- the player's own layout ---- */
+void rr_touch_edit_begin(void)
+{
+    memcpy(g_before, g_place, sizeof g_before);
+}
+
+void rr_touch_edit_cancel(void)
+{
+    memcpy(g_place, g_before, sizeof g_place);
+    apply();
+}
+
+const char *rr_touch_name(int i)
+{
+    return g_buttons[i].label;
+}
+
+void rr_touch_center(int i, float *x, float *y)
+{
+    *x = g_buttons[i].cx;
+    *y = g_buttons[i].cy;
+}
+
+/* Measured from the nearer side, so a layout also fits a screen of another width. */
+void rr_touch_move(int i, float x, float y)
+{
+    Place *p = &g_place[i];
+    float r = g_buttons[i].cr;
+    x = limit(x, (float)g_left + r, (float)(g_w - g_right) - r);
+    y = limit(y, r, (float)g_h - r);
+    p->side = x - (float)g_left > (float)(g_w - g_right) - x;
+    p->x = (p->side ? (float)(g_w - g_right) - x : x - (float)g_left) / (float)g_h;
+    p->y = 1.0f - y / (float)g_h;
+    apply();
+}
+
+int rr_touch_size(int i)
+{
+    float sum = 0.0f;
+    int k;
+    if (i >= 0) {
+        return (int)(g_place[i].scale * 100.0f + 0.5f);
+    }
+    for (k = 0; k < BUTTONS; k++) {
+        sum += g_place[k].scale;
+    }
+    return (int)(sum / (float)BUTTONS * 100.0f + 0.5f);
+}
+
+void rr_touch_resize(int i, int percent)
+{
+    int k;
+    for (k = 0; k < BUTTONS; k++) {
+        if (i < 0 || i == k) {
+            g_place[k].scale = limit((float)percent / 100.0f, SCALE_MIN, SCALE_MAX);
+        }
+    }
+    apply();
+}
+
+void rr_touch_write(FILE *f)
+{
+    int i;
+    for (i = 0; g_placed && i < BUTTONS; i++) {
+        const Place *p = &g_place[i];
+        if (p->side != g_buttons[i].side || p->x != g_buttons[i].x || p->y != g_buttons[i].y || p->scale != 1.0f) {
+            fprintf(f, "%s=%d %.4f %.4f %.2f\n", g_buttons[i].key, p->side, (double)p->x, (double)p->y,
+                    (double)p->scale);
+        }
+    }
+}
+
+void rr_touch_read(const char *key, const char *value)
+{
+    Place p;
+    int i;
+    if (!g_placed) {
+        rr_touch_reset();
+    }
     for (i = 0; i < BUTTONS; i++) {
-        Button *b = &g_buttons[i];
-        float x = b->x * (float)g_h;
-        b->cx = b->side ? (float)(g_w - right) - x : (float)left + x;
-        b->cy = (float)g_h * (1.0f - b->y);
-        b->cr = b->r * (float)g_h;
+        if (strcmp(key, g_buttons[i].key) == 0
+            && sscanf(value, "%d %f %f %f", &p.side, &p.x, &p.y, &p.scale) == 4
+            && p.x >= 0.0f && p.x <= 4.0f && p.y >= 0.0f && p.y <= 1.0f
+            && p.scale >= SCALE_MIN && p.scale <= SCALE_MAX) {
+            p.side = p.side != 0;
+            g_place[i] = p;
+        }
     }
 }
 
 /* A little larger than drawn, so a thumb near the edge still counts. */
-static int button_at(float x, float y)
+int rr_touch_at(float x, float y)
 {
     float best = 1.25f * 1.25f;
     int found = -1;
@@ -108,7 +245,7 @@ void rr_touch_event(RrTouchKind kind, uint64_t finger, float x, float y, RrTouch
         g_finger[slot].id = finger;
         g_finger[slot].button = -1;
     }
-    now = kind == RR_TOUCH_UP ? -1 : button_at(x, y);
+    now = kind == RR_TOUCH_UP ? -1 : rr_touch_at(x, y);
     if (now != g_finger[slot].button) { /* sliding from one button to another works */
         press(g_finger[slot].button, 0, key);
         press(now, 1, key);
@@ -182,7 +319,7 @@ static void draw_label(SDL_Renderer *r, const Button *b)
     SDL_SetRenderScale(r, 1.0f, 1.0f);
 }
 
-void rr_touch_draw(SDL_Renderer *r)
+void rr_touch_draw(SDL_Renderer *r, int marked)
 {
     const SDL_FColor idle = { 0.10f, 0.10f, 0.14f, 0.45f };
     const SDL_FColor held = { 1.00f, 0.38f, 0.13f, 0.60f };
@@ -191,7 +328,7 @@ void rr_touch_draw(SDL_Renderer *r)
     SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
     for (i = 0; i < BUTTONS; i++) {
         const Button *b = &g_buttons[i];
-        draw_disc(r, b, b->fingers > 0 ? held : idle);
+        draw_disc(r, b, b->fingers > 0 || i == marked ? held : idle);
         if (b->shape == SHAPE_TEXT) {
             draw_label(r, b);
         } else {

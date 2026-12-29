@@ -675,12 +675,12 @@ static void overlay_draw(void)
         left = safe.x * v_out_w / w;
         right = (w - safe.x - safe.w) * v_out_w / w;
     }
-    if (v_in_race && !v_touch_hidden && touch_enabled() && !rr_options_is_open()) {
-        rr_touch_layout(v_out_w, v_out_h, left, right);
-        rr_touch_draw(v_renderer);
-    }
     v_button_alpha = options_alpha();
-    rr_options_layout(v_out_w, v_out_h, left, right, v_button_alpha);
+    rr_options_layout(v_out_w, v_out_h, left, right, v_button_alpha, touch_enabled()); /* reads the settings first */
+    rr_touch_layout(v_out_w, v_out_h, left, right);
+    if (v_in_race && !v_touch_hidden && touch_enabled() && !rr_options_is_open()) {
+        rr_touch_draw(v_renderer, -1);
+    }
     rr_options_draw(v_renderer);
 }
 
@@ -1315,6 +1315,31 @@ int rr_video_can_prompt(void)
     return (!v_headless && v_window != NULL) || v_nscript > 0;
 #else
     return 0;
+#endif
+}
+
+void rr_video_banner(const char *text, int ms)
+{
+#ifndef RR_HLE_NO_SDL
+    rr_options_banner(text, ms);
+#else
+    (void)text;
+    (void)ms;
+#endif
+}
+
+void rr_video_typed(const char *text)
+{
+#ifndef RR_HLE_NO_SDL
+    if (touch_enabled()) {
+        char line[160] = "";
+        if (text) {
+            snprintf(line, sizeof line, "Type: %.120s_", text);
+        }
+        rr_options_banner(line, 0);
+    }
+#else
+    (void)text;
 #endif
 }
 

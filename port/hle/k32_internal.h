@@ -67,4 +67,6 @@ uint32_t k32_oemcp(void);
 #ifdef __cplusplus
 }
 #endif
+/* comdlg32.c: a file opened for writing was closed (ok), or could not be written. Tells the player about saves. */
+void hle_save_written(const char *path, int ok);
 #endif

@@ -15,4 +15,7 @@
     <string name="import_failed">Import failed: %1$s</string>
     <string name="import_running_videos">Copying the game files and video clips (up to 480 MB). The game starts by itself when this is done.</string>
     <string name="import_running">Copying the game files (about 180 MB). The game starts by itself when this is done.</string>
+    <string name="saves_title">Road Rash saved games</string>
+    <string name="save_info">Level %1$d, $%2$d</string>
+    <string name="save_unusable">This file is not a Road Rash saved game.</string>
 </resources>

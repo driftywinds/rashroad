@@ -33,6 +33,7 @@ void vt_runtime_init(void)
 {
     rr_mem_init();
     rr_mem_commit(0x18000000u, 0x100000u);
+    rr_mem_commit(0x00400000u, 0x00220000u); /* the game image: the HLE reads a few of its variables */
     g_frame = g_frame_top;
     g_test_cpu = (Cpu *)calloc(1, sizeof(Cpu));
     if (!g_test_cpu) {

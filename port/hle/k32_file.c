@@ -241,6 +241,9 @@ static void create_file_common(Cpu *c, int wide)
         break;
     }
     if (!fp) {
+        if (want_write) {
+            hle_save_written(name, 0);
+        }
         kerrset(have_read ? ERROR_ACCESS_DENIED : ERROR_FILE_NOT_FOUND);
         free(name);
         hle_ret(c, INVALID_HANDLE_VALUE, 7);
@@ -774,7 +777,11 @@ void hle_kernel32_CloseHandle(Cpu *c)
             os_path_remove(kf->path);
         }
         if (kf->fp) {
-            fclose(kf->fp);
+            int ok = !ferror(kf->fp);
+            ok = fclose(kf->fp) == 0 && ok;
+            if (kf->writable) {
+                hle_save_written(kf->path, ok);
+            }
         }
         hle_handle_remove(h, HLE_KIND_FILE);
         free(kf);

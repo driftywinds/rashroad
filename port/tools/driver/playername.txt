@@ -1,0 +1,64 @@
+# Restroom > Player Name: erase, type "Kim 7" as an on-screen keyboard sends it (key and character), Enter; then again with Esc
+6000 key down 32
+6100 key up 32
+0 text Electronic Arts
+800 key down 32
+900 key up 32
+5000 mouse move 260 431
+5500 mouse down 0
+5650 mouse up 0
+7500 mouse move 260 431
+8000 mouse down 0
+8150 mouse up 0
+10000 mouse move 40 431
+10500 mouse down 0
+10650 mouse up 0
+12500 mouse move 40 431
+13000 mouse down 0
+13150 mouse up 0
+15000 mouse move 420 431
+15500 mouse down 0
+15650 mouse up 0
+17500 mouse move 60 295
+18000 mouse down 0
+18150 mouse up 0
+22000 key down 8
+22020 key up 8
+22060 key down 8
+22080 key up 8
+22120 key down 8
+22140 key up 8
+22180 key down 8
+22200 key up 8
+22240 key down 8
+22260 key up 8
+22300 key down 8
+22320 key up 8
+22360 key down 8
+22380 key up 8
+22420 key down 8
+22440 key up 8
+22480 key down 8
+22500 key up 8
+22540 key down 75
+22540 key up 75
+22540 char 75
+22640 key down 73
+22640 key up 73
+22640 char 105
+22740 key down 77
+22740 key up 77
+22740 char 109
+22840 key down 32
+22840 key up 32
+22840 char 32
+22940 key down 55
+22940 key up 55
+22940 char 55
+25000 key down 13
+25100 key up 13
+28000 mouse down 0
+28150 mouse up 0
+30000 char 88
+32000 key down 27
+32100 key up 27
