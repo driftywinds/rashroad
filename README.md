@@ -1,8 +1,6 @@
-<p align="center">
-  <img src="port/android/icon/icon_source.png" width="260" alt="Road Rash port icon">
-</p>
-
 # Road Rash for Android
+
+<img src="port/android/icon/icon_readme.png" align="left" height="76" alt="Rider with a helmet">
 
 Runs the PC version of Road Rash natively on Android phones and tablets, with touch controls, gamepad support,
 saved games and optional widescreen. It also runs on Windows, and the same code is meant to be carried to other
