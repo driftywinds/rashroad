@@ -24,7 +24,7 @@ if ($RecompileAll -or -not (Test-Path $stamp) -or ((Get-Item $stamp).LastWriteTi
     & $py (Join-Path $src 'gen_imports.py') (Join-Path $gen 'imports.c'); if ($LASTEXITCODE -ne 0) { throw 'gen_imports failed' }
     & $py (Join-Path $src 'load_imports.py') (Join-Path $gen 'import_reg.c'); if ($LASTEXITCODE -ne 0) { throw 'load_imports failed' }
     Get-ChildItem $obj -Filter '*.o' -ErrorAction SilentlyContinue | Remove-Item -Force
-    Set-Content $stamp (Get-Date -Format o)
+    Set-Content $stamp ([datetime]::UtcNow.ToString("o"))
 }
 $sdlRoot = Join-Path $PortRoot 'third_party\SDL3-3.4.22\SDL3-3.4.22'
 $sdlLib = Join-Path $sdlRoot 'lib\x64\SDL3.lib'

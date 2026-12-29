@@ -1,6 +1,6 @@
 # Road Rash port — Android project (owner: android)
 
-Status, measurements and open issues: `port/docs/android/STATUS.md`. Asset plan:
+Status, measurements and open issues: `port/docs/STATUS.md`. Asset plan:
 `port/docs/android/ASSETS.md`. Controls: `port/docs/android/CONTROLS.md`.
 The app is built and signed by `.github/workflows/android-release.yml` and runs on a real phone.
 Notes below that call it unbuilt are older; `port/docs/STATUS.md` is current.
