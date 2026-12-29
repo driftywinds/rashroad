@@ -59,7 +59,7 @@ int main(void)
 {
     uint32_t out = T_stack + 0x8000u;
     T_begin();
-    hle_runtime_start("<game folder>");
+    hle_runtime_start("C:\\Games\\RoadRash");
     {
         uint32_t a = T0(hle_kernel32_GetCommandLineA);
         uint32_t w = T0(hle_kernel32_GetCommandLineW);

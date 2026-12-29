@@ -7,7 +7,7 @@ The original game files and binary copies are byte-identical (all four copy SHA-
 
 ```powershell
 $py='python'
-Set-Location <game folder>
+# in the repository folder
 & $py re\audit\pe_independent.py             # independent pefile+stdlib + Capstone environment
 & $py re\audit\validate_export.py            # bytes and PE raw directory, 18,738 HIGHLOW, coverage, C rows
 & $py re\audit\reloc_small.py                # raw xref exact Brelocations, IAT hints and direct CALL/JMP chains

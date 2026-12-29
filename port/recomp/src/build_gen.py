@@ -5,7 +5,7 @@ import peimg, discover, x86c, csvinsns, x86c_paths
 from capstone import *
 
 def load_csv_seeds():
-    path = r"<game folder>\re\binary\RoadRash95.exe\functions.csv"
+    path = os.path.join(peimg.ROOT, "re", "binary", "RoadRash95.exe", "functions.csv")
     out = []
     for r in csv.DictReader(open(path, encoding='utf-8-sig')):
         out.append((int(r['address'], 16), r.get('prototype', '')[:80]))

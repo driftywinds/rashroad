@@ -1,7 +1,8 @@
 """PE image model for the Road Rash static recompiler (read-only access to the exe)."""
-import struct, pefile
+import os, struct, pefile
 
-EXE = r"<game folder>\RoadRash95.exe"
+ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".."))
+EXE = os.path.join(ROOT, "RoadRash95.exe")
 
 class Image:
     def __init__(self, path=EXE):

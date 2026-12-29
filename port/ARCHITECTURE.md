@@ -3,7 +3,7 @@
 Agents implement this. To change a contract here, ask lead first.
 
 ## Approach
-Static recompilation. `RoadRash95.exe` (i386 PE, SHA-256 `9e40e257...c968`, image base 0x400000) is translated
+Static recompilation. `RoadRash95.exe` of the 30th Anniversary Edition on Steam (i386 PE, SHA-256 `9e40e257...c968`, image base 0x400000) is translated
 instruction by instruction into C, then compiled for each platform. Windows APIs are replaced by a host layer (HLE).
 Game data files are read unmodified by the translated code. Native rewrites may replace single functions later.
 

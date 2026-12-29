@@ -15,7 +15,7 @@ void rr_dispatch_register_all(void);
 void rr_dispatch_finalize(void);
 void rr_dispatch_reset(void);
 int main(int argc, char **argv) {
-    const char *exe = "<game folder>/port/generated/rr/RoadRash95.exe";
+    const char *exe = "RoadRash95.exe";
     if (argc > 1) exe = argv[1];
     setvbuf(stderr, NULL, _IONBF, 0);
     rr_fault_dump();

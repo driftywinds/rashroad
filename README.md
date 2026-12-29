@@ -1,42 +1,87 @@
-# Road Rash (1996, PC) port
+<p align="center">
+  <img src="port/android/icon/icon_source.png" width="260" alt="Road Rash port icon">
+</p>
 
-Static recompilation of `RoadRash95.exe` to portable C, with the Windows API replaced by a small
-runtime on SDL3. Runs on Windows; Android (arm64) builds in GitHub Actions.
+# Road Rash for Android
 
-**No game files are included.** You need your own copy of the game. The translated code is derived from the original program.
+Runs the PC version of Road Rash natively on Android phones and tablets, with touch controls, gamepad support,
+saved games and optional widescreen. It also runs on Windows, and the same code is meant to be carried to other
+platforms.
+
+## You need to own the game
+
+**This repository and the app do not come with the game.** They are the framework that runs it: without your own
+copy there is nothing to play. No graphics, sounds, music, videos, tracks or original program files are included,
+here or in the APK. On first start the app asks for your game folder and imports the files from it.
+
+The port is made for **Road Rash: 30th Anniversary Edition on Steam**. Other releases, such as the 1996 CD, have a
+different `RoadRash95.exe` and are not supported.
+
+Please do not ask for the game files or share them here.
+
+## Playing on Android
+
+You need a 64-bit ARM device (arm64) with Android 8.0 or newer, and the game installed on a PC through Steam.
+
+1. In Steam, right-click the game, then Manage > Browse local files. This is your game folder.
+2. Copy the folder to your device. `VIDEO_UP` and the `.mp4` files in `VIDEO` are not used, so you can leave out
+   about 2.7 GB.
+3. Install the APK from this repository's Releases page.
+4. Start the app and choose **Game only** (about 180 MB) or **With video clips** (about 480 MB), then the folder.
+
+The app copies what it needs into its own storage, so you can delete the copied folder afterwards.
+Install updates over the old version: uninstalling can delete your saved games.
+
+### Options
+Tap the small dash gauge; drag it to move it.
+- **Widescreen** (experimental): races show more of the roadside. Menus and clips keep their shape.
+- **Volume** for everything, music and game sounds.
+- **Touch controls**: move and resize every button.
+- **Export saves**: copies all saved games to `Download/Road Rash` (Android 10 or newer).
+
+## How it works
+`RoadRash95.exe` was translated, instruction by instruction, into portable C. A small runtime supplies what the
+program expects from the processor and from Windows: memory, threads, graphics, sound, input, files and dialogs.
+[SDL3](https://libsdl.org) connects that to the device. The translated code still loads its data, and every
+picture, sound and track, from the imported game files.
 
 | Path | Contents |
 |---|---|
-| `port/generated/` | game code translated to C |
-| `port/runtime/`, `port/hle/`, `port/platform/` | CPU/memory runtime, Windows API replacement, SDL3 backend |
+| `port/generated/` | the program code translated to C |
+| `port/runtime/`, `port/hle/`, `port/platform/` | processor and memory runtime, Windows API replacement, SDL3 backend |
 | `port/recomp/src/` | the translator |
 | `port/android/` | Android project |
 | `port/tests/`, `port/tools/driver/` | tests and scripted game runs |
-| `re/binary/RoadRash95.exe/decomp/` | Ghidra decompilation, for reference |
-| `re/docs/`, `port/docs/` | file formats and notes; start with `port/docs/STATUS.md` |
+| `re/binary/RoadRash95.exe/decomp/` | decompilation, for reference; not part of the build |
+| `re/docs/`, `port/docs/` | file formats and working notes |
 
-## Windows
+Start with [`port/ARCHITECTURE.md`](port/ARCHITECTURE.md), and [`port/docs/STATUS.md`](port/docs/STATUS.md) for what
+is tested and what is not.
+
+## Building
+
+### Windows
 Put this repository in the game folder, then in `port/`: `pwsh build.ps1`, `pwsh play.ps1`.
 The compiler (llvm-mingw), SDL3 development files and Python packages are not in git;
 see `port/third_party/SDL3-VERSIONS.md` and `port/build.ps1` for what is expected where.
 
-## Android release
-1. Encode the key. PowerShell: `[Convert]::ToBase64String([IO.File]::ReadAllBytes("release.keystore")) | Set-Clipboard`
-2. Add repository secrets `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`.
-3. Give the version number in one of two ways. Both publish the signed APK under
-   Releases as the pre-release `v1.2.3`:
-   - push a tag: `git tag v1.2.3`, `git push origin v1.2.3`
-   - Actions tab > Android release > Run workflow, and type `1.2.3`
+### Android
+GitHub Actions builds and signs the APK. In your own fork:
+1. Encode your signing key. PowerShell: `[Convert]::ToBase64String([IO.File]::ReadAllBytes("release.keystore")) | Set-Clipboard`
+2. Add the repository secrets `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`.
+3. Give a version number, by pushing a tag (`git tag v1.2.3`, `git push origin v1.2.3`) or in the Actions tab under
+   Android release > Run workflow.
 
-Every run publishes, so each needs a new version number. To make a pre-release the final one, edit it
-on GitHub and untick "Set as a pre-release".
+Every run publishes a pre-release and needs a new version number. The version code is the workflow's run number, so
+each build installs over the one before.
 
-The app shows the same version number. Its version code is the workflow's run number, so each build
-installs over the one before.
+## Reporting problems
+Say what you were doing, your device and its Android version. After a crash the app offers to share its log at the
+next start. Do not attach game files.
 
-## The app
-On first start it asks for the folder holding your game files and copies them in: the game only (about
-180 MB) or with the video clips (about 480 MB). The small dash gauge opens the options:
-widescreen (experimental: races show more of the roadside, menus and clips keep their shape), volume, the touch
-controls, and Export saves, which copies all saved games to `Download/Road Rash` (Android 10 or later).
-Drag the gauge to move it. On a PC it shows while the mouse moves.
+## Third-party components
+Their licences are kept with them or in their source files:
+[SDL3](https://libsdl.org) (zlib), stb_truetype, stb_image and stb_vorbis (public domain or MIT), TinySoundFont (MIT),
+the FluidR3Mono sound bank (MIT) and Roboto Condensed (Apache 2.0).
+
+Road Rash, its name and its content belong to their owners.

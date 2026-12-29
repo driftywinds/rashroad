@@ -14,7 +14,7 @@ earlier states; where they disagree, this file is current.
 - Video clips: intro watched to the end and skipped with a click, race start, busted. `hle/avi.c` decodes all
   59 original `.AVI` clips exactly like ffmpeg (`tests/video/check_avi.py`).
 - Android: built and signed by GitHub Actions; it was reported that the game, a gamepad and sound work on a
-  real phone. That was the build before the clips and the new launcher icon.
+  real phone. v1.2.1 was also played on a phone; what exactly was tried is not recorded.
 - Options panel (`platform/options.c`), with touches and the mouse in an off-screen window: opening it in menus
   and in a race, widescreen on and off, volume sliders, moving the button, settings kept in
   `port_options.txt` in the save folder. The volume was measured in captured sound.

@@ -128,7 +128,7 @@ emitter accepts them; only PCMPISTRI is intentionally trapped.
 
 ## How to rerun
 
-All commands from `<game folder>`; Python is
+All commands from the repository folder; Python is
 `port\recomp\.venv\Scripts\python.exe`, compiler is
 `port\tools\llvm-mingw\llvm-mingw-20261215-ucrt-x86_64\bin\clang.exe`.
 Set `UCINC=port\recomp\.venv\Lib\site-packages\unicorn\include` and

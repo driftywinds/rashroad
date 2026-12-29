@@ -19,7 +19,7 @@ import peimg
 import x86c
 import x86c_paths
 
-CSV_PATH = r"<game folder>\re\binary\RoadRash95.exe\instructions.csv"
+CSV_PATH = os.path.join(peimg.ROOT, "re", "binary", "RoadRash95.exe", "instructions.csv")
 FORMS_PATH = os.path.join(PORT, "docs", "recomp", "forms.csv")
 ENTRY = 0x4010EB
 

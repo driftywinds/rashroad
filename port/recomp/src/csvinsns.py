@@ -1,9 +1,10 @@
 """Validated reference basic instruction set from instructions.csv (address, bytes, length).
 Every row is checked against image bytes and Capstone size; this is the non-code-fragment base,
 augmented by own recursive descent instructions where the CSV has no row (never overriding)."""
-import csv
+import csv, os
+import peimg
 def load_csv_insns(im, md):
-    r = list(csv.DictReader(open(r"<game folder>\re\binary\RoadRash95.exe\instructions.csv", encoding='utf-8-sig')))
+    r = list(csv.DictReader(open(os.path.join(peimg.ROOT, "re", "binary", "RoadRash95.exe", "instructions.csv"), encoding='utf-8-sig')))
     insns = {}
     for x in r:
         a = int(x['address'], 16); b = bytes.fromhex(x['bytes'])
