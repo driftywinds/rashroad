@@ -1,4 +1,4 @@
-# Status (2026-12-30, v1.2.5)
+# Status (2026-12-30, after v1.2.5)
 
 "Checked" means seen in a scripted run or a test on Windows x64. Older notes in `docs/hle/` describe
 earlier states; where they disagree, this file is current.
@@ -22,6 +22,7 @@ earlier states; where they disagree, this file is current.
 - Typing: Restroom > Player Name with keys and characters as an on-screen keyboard sends them, Backspace, Enter.
 - Continuing the last save at the start: noted save, no note, note of a deleted save, damaged save, no saves, after
   loading another save, after saving a new character's game.
+- Export saves on a PC: a click opens the save folder in Explorer.
 - Save Game: asks for a name the first time, afterwards writes the same file; both show "Game saved: ...".
 - Widescreen at 1600x720: all five tracks raced or ridden by the demo for about 30 s each, and switched off and on
   during a race. No holes at the sides, road and dash in the middle. With it off the picture is the original one.
@@ -38,7 +39,7 @@ earlier states; where they disagree, this file is current.
   (`android_app.c`) and the ending of the process with the activity exist only in the Android build. If the screen
   still stays black, `log.txt` in the app's files tells which of these ran.
 - Widescreen on a phone; its cost in frame rate; a whole race; Mano-a-Mano.
-- Export saves, on a phone and on a PC.
+- Export saves, on a phone.
 - Controllers behind another device, and rumble (see Controllers), on a phone.
 - The sprite crash fix (see Sprite loader) and continuing the last save, on a phone.
 - On a phone: the on-screen keyboard, the system file chooser for Load Game and `SaveProvider`, the touch layout
@@ -82,6 +83,10 @@ dash and texts need no change. `rr_trace_call` (`runtime/dispatch.c`) reports th
 the sky (0x469770, continued to the sides by us), the dash (0x467b80, everything back to normal) and the finished frame
 (0x46e630). The simulation runs outside these calls and never sees another value. Limit: 2.4:1.
 Menus, dialogs and clips are 640x480 pictures and keep their shape.
+
+## Cursor
+The original keeps the cursor inside its window (`ClipCursor`, 0x46e2d0). The port ignores that, so a PC window can be
+moved and resized with the mouse.
 
 ## Timers
 A multimedia timer killed while its callback waited for the guest lock still ran once, on a freed music buffer (crash
@@ -132,6 +137,7 @@ On Android, Load Game opens the system's file chooser (`pickSave` in `RoadRashAc
 copied in, never over another one. Without a file chooser the port's own list appears.
 Options > Export saves copies them all to `Download/Road Rash` through MediaStore (`SaveProvider.export`), replacing the
 copies of an earlier export; a save of the game folder hidden by one of the same name becomes "<name> (game folder)".
+On a PC the entry opens the save folder. Up to v1.2.5 it failed: Windows refuses a `file:` address with `..` in it.
 On Android uninstalling removes the saves; Android 10 and later offer to keep them (`hasFragileUserData`).
 Updating over an installed version keeps them.
 

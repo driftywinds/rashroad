@@ -379,15 +379,18 @@ static void export_saves(void)
 #ifdef __ANDROID__
     rr_android_export_saves(g_exported, sizeof g_exported);
 #else
-    char path[1024];
     char url[1100];
+#ifdef _WIN32
     char *p;
-    snprintf(path, sizeof path, "%s", hle_preferences_dir());
-    for (p = path; *p; p++) {
-        *p = *p == '\\' ? '/' : *p;
+    /* A plain path: Windows refuses a file: address with ".." in it, as this folder has. */
+    snprintf(url, sizeof url, "%s", hle_preferences_dir());
+    for (p = url; *p; p++) {
+        *p = *p == '/' ? '\\' : *p;
     }
-    snprintf(url, sizeof url, "file:///%s", path[0] == '/' ? path + 1 : path);
-    snprintf(g_exported, sizeof g_exported, "%s", path[0] && SDL_OpenURL(url)
+#else
+    snprintf(url, sizeof url, "file://%s", hle_preferences_dir());
+#endif
+    snprintf(g_exported, sizeof g_exported, "%s", SDL_OpenURL(url)
              ? "The folder with your saved games is open" : "The folder could not be opened");
 #endif
 }
