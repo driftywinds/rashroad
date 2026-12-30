@@ -1,6 +1,8 @@
-/* SDL3 gamepad backend for XInput-shaped state (owner audio2). Four numbered slots map to
- * XInput users 0..3; the backend never exposes SDL handles. Gamepad add/remove events are
- * observed without consuming them, and state is refreshed by SDL_UpdateGamepads().
+/* SDL3 gamepad backend for XInput-shaped state (owner audio2). The game asks only for XInput user 0,
+ * and Android also lists remotes, sensors and virtual devices as gamepads. So user 0 is everything
+ * connected taken together, and users 1..3 do not exist; the backend never exposes SDL handles.
+ * Gamepad add/remove events are observed without consuming them (on Android from another thread,
+ * hence SDL_LockJoysticks), and state is refreshed by SDL_UpdateGamepads().
  * Rumble: XInput wLeftMotorSpeed is SDL's low-frequency motor, wRightMotorSpeed the
  * high-frequency motor. No physical device or rumble was exercised on this machine. */
 #include "gamepad.h"
@@ -11,9 +13,14 @@
 #ifndef RR_NO_SDL
 #include <SDL3/SDL.h>
 
-static SDL_JoystickID g_id[4];
-static SDL_Gamepad *g_pad[4];
-static uint32_t g_packet[4];
+#define MAX_PADS 8u
+/* The game stops its rumble itself; this ends one it could not stop, e.g. in the background. */
+#define RUMBLE_MS 2000u
+
+static SDL_JoystickID g_id[MAX_PADS];
+static SDL_Gamepad *g_pad[MAX_PADS];
+static unsigned g_used; /* the one used last: it rumbles */
+static uint32_t g_packet;
 static int g_initialized;
 static int g_watching;
 static char g_error[256];
@@ -26,45 +33,46 @@ static void gamepad_set_error(const char *prefix)
 static unsigned gamepad_find_id(SDL_JoystickID id)
 {
     unsigned i;
-    for (i = 0; i < 4u; i++) {
+    for (i = 0; i < MAX_PADS; i++) {
         if (g_pad[i] && g_id[i] == id) {
             return i;
         }
     }
-    return 4u;
+    return MAX_PADS;
 }
 
 static void gamepad_attach(SDL_JoystickID id)
 {
     unsigned i;
-    if (gamepad_find_id(id) < 4u) {
-        return;
+    SDL_LockJoysticks();
+    for (i = 0; i < MAX_PADS && g_pad[i]; i++) {
     }
-    for (i = 0; i < 4u; i++) {
-        if (!g_pad[i]) {
-            SDL_Gamepad *p = SDL_OpenGamepad(id);
-            if (!p) {
-                gamepad_set_error("SDL_OpenGamepad");
-                return;
-            }
-            g_pad[i] = p;
-            g_id[i] = id;
-            g_packet[i]++;
-            return;
+    if (i < MAX_PADS && gamepad_find_id(id) == MAX_PADS) {
+        g_pad[i] = SDL_OpenGamepad(id);
+        g_id[i] = id;
+        if (g_pad[i]) {
+            fprintf(stderr, "[rr-gamepad] connected: %s (%04x:%04x)\n", SDL_GetGamepadName(g_pad[i]),
+                    (unsigned)SDL_GetGamepadVendor(g_pad[i]), (unsigned)SDL_GetGamepadProduct(g_pad[i]));
+        } else {
+            gamepad_set_error("SDL_OpenGamepad");
+            fprintf(stderr, "[rr-gamepad] %s\n", g_error);
         }
     }
+    SDL_UnlockJoysticks();
 }
 
 static void gamepad_detach(SDL_JoystickID id)
 {
-    unsigned i = gamepad_find_id(id);
-    if (i == 4u) {
-        return;
+    unsigned i;
+    SDL_LockJoysticks();
+    i = gamepad_find_id(id);
+    if (i < MAX_PADS) {
+        fprintf(stderr, "[rr-gamepad] disconnected: %s\n", SDL_GetGamepadName(g_pad[i]));
+        SDL_CloseGamepad(g_pad[i]);
+        g_pad[i] = NULL;
+        g_id[i] = 0;
     }
-    SDL_CloseGamepad(g_pad[i]);
-    g_pad[i] = NULL;
-    g_id[i] = 0;
-    g_packet[i]++;
+    SDL_UnlockJoysticks();
 }
 
 static bool SDLCALL gamepad_event_watch(void *user, SDL_Event *event)
@@ -137,6 +145,12 @@ static int16_t gamepad_axis(SDL_Gamepad *p, SDL_GamepadAxis a)
     return (int16_t)v;
 }
 
+/* The stick or trigger pushed further wins. */
+static int16_t further(int16_t a, int16_t b)
+{
+    return abs((int)b) > abs((int)a) ? b : a;
+}
+
 static uint8_t gamepad_trigger(SDL_Gamepad *p, SDL_GamepadAxis a)
 {
     int t = SDL_GetGamepadAxis(p, a);
@@ -151,8 +165,8 @@ static uint8_t gamepad_trigger(SDL_Gamepad *p, SDL_GamepadAxis a)
 
 int rr_gamepad_get(unsigned user, RrGamepadState *out)
 {
-    SDL_Gamepad *p;
     RrGamepadState s;
+    int found = 0;
     static const SDL_GamepadButton buttons[14] = {
         SDL_GAMEPAD_BUTTON_START, SDL_GAMEPAD_BUTTON_BACK,
         SDL_GAMEPAD_BUTTON_LEFT_STICK, SDL_GAMEPAD_BUTTON_RIGHT_STICK,
@@ -167,52 +181,82 @@ int rr_gamepad_get(unsigned user, RrGamepadState *out)
         0x1000u, 0x2000u, 0x4000u, 0x8000u, 0x0001u, 0x0002u, 0x0004u, 0x0008u
     };
     unsigned i;
-    if (!out || user >= 4u || !gamepad_init()) {
+    unsigned k;
+    if (!out || user != 0u || !gamepad_init()) {
         return 0;
     }
-    p = g_pad[user];
-    if (!p) {
-        return 0;
-    }
-    if (!SDL_GamepadConnected(p)) {
-        gamepad_detach(g_id[user]);
-        return 0;
-    }
-    SDL_UpdateGamepads();
     memset(&s, 0, sizeof(s));
-    s.lx = gamepad_axis(p, SDL_GAMEPAD_AXIS_LEFTX);
-    s.ly = gamepad_axis(p, SDL_GAMEPAD_AXIS_LEFTY);
-    s.rx = gamepad_axis(p, SDL_GAMEPAD_AXIS_RIGHTX);
-    s.ry = gamepad_axis(p, SDL_GAMEPAD_AXIS_RIGHTY);
-    s.left_trigger = gamepad_trigger(p, SDL_GAMEPAD_AXIS_LEFT_TRIGGER);
-    s.right_trigger = gamepad_trigger(p, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER);
-    for (i = 0; i < 14u; i++) {
-        if (SDL_GetGamepadButton(p, buttons[i])) {
-            s.buttons |= bits[i];
+    SDL_LockJoysticks();
+    SDL_UpdateGamepads();
+    for (k = 0; k < MAX_PADS; k++) {
+        SDL_Gamepad *p = g_pad[k];
+        uint16_t pressed = 0;
+        uint8_t left;
+        uint8_t right;
+        if (!p) {
+            continue;
         }
+        if (!SDL_GamepadConnected(p)) {
+            gamepad_detach(g_id[k]);
+            continue;
+        }
+        found = 1;
+        for (i = 0; i < 14u; i++) {
+            if (SDL_GetGamepadButton(p, buttons[i])) {
+                pressed |= bits[i];
+            }
+        }
+        left = gamepad_trigger(p, SDL_GAMEPAD_AXIS_LEFT_TRIGGER);
+        right = gamepad_trigger(p, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER);
+        if (pressed || left > 30u || right > 30u) {
+            g_used = k;
+        }
+        s.buttons |= pressed;
+        s.left_trigger = left > s.left_trigger ? left : s.left_trigger;
+        s.right_trigger = right > s.right_trigger ? right : s.right_trigger;
+        s.lx = further(s.lx, gamepad_axis(p, SDL_GAMEPAD_AXIS_LEFTX));
+        s.ly = further(s.ly, gamepad_axis(p, SDL_GAMEPAD_AXIS_LEFTY));
+        s.rx = further(s.rx, gamepad_axis(p, SDL_GAMEPAD_AXIS_RIGHTX));
+        s.ry = further(s.ry, gamepad_axis(p, SDL_GAMEPAD_AXIS_RIGHTY));
     }
-    s.packet = g_packet[user]++;
+    SDL_UnlockJoysticks();
+    if (!found) {
+        return 0;
+    }
+    s.packet = g_packet++;
     *out = s;
     return 1;
 }
 
 int rr_gamepad_set_vibration(unsigned user, RrGamepadVibration vibration)
 {
-    if (user >= 4u || !gamepad_init() || !g_pad[user]) {
+    unsigned i;
+    int found = 0;
+    if (user != 0u || !gamepad_init()) {
         return 0;
     }
-    if (!SDL_RumbleGamepad(g_pad[user], (float)vibration.low / 65535.0f,
-                           (float)vibration.high / 65535.0f, 0x7fffffff)) {
-        /* Connected pads without rumble still succeed at the XInput level. */
-        gamepad_set_error("SDL_RumbleGamepad");
+    SDL_LockJoysticks();
+    for (i = 0; i < MAX_PADS; i++) {
+        /* Zero stops them all: the used one may have changed meanwhile. */
+        int stop = !vibration.low && !vibration.high;
+        if (!g_pad[i]) {
+            continue;
+        }
+        found = 1;
+        if ((stop || i == g_used || !g_pad[g_used])
+            && !SDL_RumbleGamepad(g_pad[i], vibration.low, vibration.high, RUMBLE_MS)) {
+            /* Connected pads without rumble still succeed at the XInput level. */
+            gamepad_set_error("SDL_RumbleGamepad");
+        }
     }
-    return 1;
+    SDL_UnlockJoysticks();
+    return found;
 }
 
 void rr_gamepad_close(void)
 {
     unsigned i;
-    for (i = 0; i < 4u; i++) {
+    for (i = 0; i < MAX_PADS; i++) {
         if (g_pad[i]) {
             SDL_CloseGamepad(g_pad[i]);
             g_pad[i] = NULL;

@@ -31,6 +31,8 @@ int main(int argc, char *argv[])
     /* Before SDL opens the window: landscape only, and Back arrives as a key (Esc). */
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
     SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");
+    /* Remotes and other devices with arrow keys but no stick: keyboards, not controllers. */
+    SDL_SetHint(SDL_HINT_TV_REMOTE_AS_JOYSTICK, "0");
     if (!rr_android_wait_for_data()) {
         return 0; /* the app was closed before any game files were chosen */
     }

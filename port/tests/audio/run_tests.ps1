@@ -105,7 +105,11 @@ $exe = Link-Test 'test_xinput' (@($runtimeObjs) + @($xinput, $tXinput))
 & $exe
 if ($LASTEXITCODE -ne 0) { throw 'test_xinput failed' }
 $gamepad = Build-Obj (Join-Path $port 'platform\gamepad_sdl3.c') 'gamepad_sdl3'
-Write-Output '== step 6 XInput OK (SDL3 gamepad adapter compiled; no physical hardware) =='
+$tGamepad = Build-Obj (Join-Path $dir 'test_gamepad_sdl.c') 'test_gamepad_sdl'
+$exe = Link-Test 'test_gamepad_sdl' @($gamepad, $tGamepad) @('-L', $sdlLib, '-lSDL3')
+& $exe
+if ($LASTEXITCODE -ne 0) { throw 'test_gamepad_sdl failed' }
+Write-Output '== step 6 XInput OK (SDL3 virtual controllers; no physical hardware) =='
 
 # ---- step 5: MIDI stream + all 11 files ----
 # platform/midi.c embeds TinySoundFont/stb_vorbis; its -fsanitize link still covers our code.

@@ -1,4 +1,4 @@
-# Status (2026-12-30, v1.2.3)
+# Status (2026-12-30, v1.2.4)
 
 "Checked" means seen in a scripted run or a test on Windows x64. Older notes in `docs/hle/` describe
 earlier states; where they disagree, this file is current.
@@ -39,6 +39,7 @@ earlier states; where they disagree, this file is current.
   still stays black, `log.txt` in the app's files tells which of these ran.
 - Widescreen on a phone; its cost in frame rate; a whole race; Mano-a-Mano.
 - Export saves, on a phone and on a PC.
+- Controllers behind another device, and rumble (see Controllers), on a phone.
 - The sprite crash fix (see Sprite loader) and continuing the last save, on a phone.
 - On a phone: the on-screen keyboard, the system file chooser for Load Game and `SaveProvider`, the touch layout
   editor, the options panel, and the "game only / with video clips" choice at the first import.
@@ -94,6 +95,16 @@ DirectDraw calls: a load then replaced sprites that were about to be drawn. `kee
 handover there, nor halfway through a load.
 The natural crash was not reproduced on a PC. Swapping a visible slot's data at that point on purpose crashed four of
 five races, one of them in 0x42e850. `RR_YIELD_STRESS=1` hands the lock over at every chance, to find such places.
+
+## Controllers
+The game asks only for XInput controller 0 (0x462a00, 0x462cc0, 0x462f50). Up to v1.2.3 that was the first device SDL
+listed. Android also lists remotes, sensors and virtual devices that have arrow keys, and SDL takes those with a centre
+key for controllers: one of them in front made the real controller dead (issue 1 looks like this; not confirmed on
+that phone). Now controller 0 is everything connected taken together (`platform/gamepad_sdl3.c`), the one used last
+rumbles, and on Android devices without a stick count as keyboards (`SDL_HINT_TV_REMOTE_AS_JOYSTICK`). The log names
+every controller. Rumble did nothing before: SDL wants 0..65535, not 0..1.
+Tested with SDL's virtual controllers (`tests/audio/test_gamepad_sdl.c`, and races with an idle device in front and a
+controller connecting before and during the race).
 
 ## Typing
 The menus' text field sets 0x5abcf0 and keeps its text at 0x604440; dialogs use Edit controls. While one of them takes
