@@ -62,7 +62,6 @@ int rr_video_poll_event(RrVideoEvent *ev);
 int rr_video_key_down(int vk);
 void rr_video_keyboard_state(uint8_t out[256]);
 void rr_video_mouse_pos(int *x, int *y);
-void rr_video_set_capture(int capture);
 void rr_video_set_title(const char *title);
 /* Message box used by user32 MessageBoxA; returns the pressed button id or 0 when
  * headless (the text is always written to stderr). */

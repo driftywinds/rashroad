@@ -2728,10 +2728,10 @@ void hle_user32_AdjustWindowRect(Cpu *c)
     RET(1u, 3);
 }
 
+/* The game locks the cursor into its window from the start (0x46e2d0). Not done: the window's edges
+ * and title bar would be out of reach. */
 void hle_user32_ClipCursor(Cpu *c)
 {
-    uint32_t rp = ARG(0);
-    rr_video_set_capture(rp >= 0x10000u ? 1 : 0);
     RET(1u, 1);
 }
 

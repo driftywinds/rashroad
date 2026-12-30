@@ -1392,17 +1392,6 @@ void rr_video_mouse_pos(int *x, int *y)
     }
 }
 
-void rr_video_set_capture(int capture)
-{
-#ifndef RR_HLE_NO_SDL
-    if (v_window) {
-        SDL_SetWindowMouseGrab(v_window, capture ? true : false);
-    }
-#else
-    (void)capture;
-#endif
-}
-
 void rr_video_set_title(const char *title)
 {
     if (!title) {
