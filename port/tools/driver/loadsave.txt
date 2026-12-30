@@ -1,31 +1,23 @@
-# load the first save (No to "save first?"), then Save Game writes the same file at once and says so
+# starts in the last save's Big Game: Restroom, Load Game, pick the first save, then Save Game writes it at once
 6000 key down 32
 6100 key up 32
 0 text Electronic Arts
 800 key down 32
 900 key up 32
-5000 mouse move 260 431
-5500 mouse down 0
-5650 mouse up 0
-7500 mouse move 260 431
-8000 mouse down 0
-8150 mouse up 0
-10000 mouse move 40 431
-10500 mouse down 0
-10650 mouse up 0
-12500 mouse move 40 431
-13000 mouse down 0
-13150 mouse up 0
-15000 mouse move 420 431
-15500 mouse down 0
-15650 mouse up 0
-17500 mouse move 60 127
-18000 mouse down 0
-18150 mouse up 0
-19500 key down 78
-19600 key up 78
-20500 key down 13
-20600 key up 13
-24000 mouse move 60 155
-24500 mouse down 0
-24650 mouse up 0
+6000 mouse move 40 431
+6400 mouse down 0
+6550 mouse up 0
+11000 mouse move 420 431
+11400 mouse down 0
+11550 mouse up 0
+16000 mouse move 60 127
+16400 mouse down 0
+16550 mouse up 0
+19000 mouse move 160 172
+19400 mouse down 0
+19550 mouse up 0
+21000 key down 13
+21100 key up 13
+26000 mouse move 60 155
+26400 mouse down 0
+26550 mouse up 0

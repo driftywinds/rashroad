@@ -26,6 +26,7 @@ You need a 64-bit ARM device (arm64) with Android 8.0 or newer, and the game ins
 4. Start the app and choose **Game only** (about 180 MB) or **With video clips** (about 480 MB), then the folder.
 
 The app copies what it needs into its own storage, so you can delete the copied folder afterwards.
+The last game you saved or loaded continues by itself at the next start; **Load Game** in the Restroom switches to another.
 Install updates over the old version: uninstalling can delete your saved games.
 
 ### Options

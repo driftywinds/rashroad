@@ -8,6 +8,8 @@
 #include <string.h>
 void rr_fault_dump(void);
 void rr_audio_thread_start(void);
+void hle_continue_last_save(void);
+void rr_wide_install(void);
 typedef struct { const char *dll; const char *name; uint32_t iat; uint32_t stub; RrFn fn; } RrImportEntry;
 const RrImportEntry *rr_import_table(size_t *n);
 int rr_load_pe(const char *path);
@@ -26,6 +28,8 @@ int main(int argc, char **argv) {
         wr32(it[i].iat, it[i].stub);
     }
     rr_audio_thread_start();
+    hle_continue_last_save();
+    rr_wide_install(); /* its call hook also watches the menus */
     rr_run(entry);
     return 0;
 }

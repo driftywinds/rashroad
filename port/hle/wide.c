@@ -20,6 +20,8 @@
 #include "video_internal.h"
 #include "wide.h"
 
+void hle_new_game(void); /* comdlg32.c */
+
 #define G_VIEW_UNITS 0x591c0cu
 #define G_DRAW_X     0x5cd4b4u
 #define G_DRAW_Y     0x5cd4b8u
@@ -141,6 +143,9 @@ static void renderer_call(uint32_t target)
         }
         break;
     }
+    case 0x4376b0u: /* a character is picked */
+        hle_new_game();
+        break;
     default:
         break;
     }

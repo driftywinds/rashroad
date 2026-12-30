@@ -19,9 +19,16 @@
 /* The running game's level (0 = first) and cash, and where 0x43f7c0 puts them in a save file. */
 #define GAME_LEVEL     0x006041a2u
 #define GAME_CASH      0x006041a8u
+#define GAME_MODE      0x005cd4ccu
+#define GAME_MODE_BIG  2u
 #define RRS_MAGIC_AT   4
 #define RRS_LEVEL_AT   10
 #define RRS_CASH_AT    16
+#define RRS_SIZE       160
+
+/* Name of the current save file. The game loads it at the start when it is set (0x461483). */
+#define GAME_FILE      0x00604320u
+#define LAST_SAVE_NOTE "last_save.txt"
 
 #ifdef __ANDROID__
 int rr_android_pick_save(char *name, size_t cap); /* android_app.c */
@@ -84,6 +91,115 @@ static void describe_file(const char *dir, const char *file, char *out, size_t c
     }
 }
 
+/* A complete save with the right checksum (0x43f580 tests the same); anything else would greet the
+ * player with an error message. */
+static int save_is_valid(const char *dir, const char *file)
+{
+    char path[4200];
+    uint8_t b[RRS_SIZE];
+    uint32_t sum = 0;
+    uint32_t weighted = 0;
+    uint32_t alternating = 0;
+    uint32_t weight = RRS_SIZE - 4;
+    size_t n;
+    size_t i;
+    FILE *f;
+    snprintf(path, sizeof path, "%s/%s", dir, file);
+    f = fopen(path, "rb");
+    if (!f) {
+        return 0;
+    }
+    n = fread(b, 1, sizeof b, f);
+    fclose(f);
+    if (n != sizeof b || memcmp(b + RRS_MAGIC_AT, "\xad\xde\xfe\xca", 4) != 0) {
+        return 0;
+    }
+    for (i = 4; i < sizeof b; i++, weight--) {
+        sum += b[i];
+        weighted += weight * b[i];
+        alternating += (weight & 1u) ? b[i] : 0u - b[i];
+    }
+    return (((alternating << 16) | (sum & 0xffffu)) ^ weighted) ==
+           (b[0] | (uint32_t)b[1] << 8 | (uint32_t)b[2] << 16 | (uint32_t)b[3] << 24);
+}
+
+static int save_exists(const char *file)
+{
+    return save_is_valid(hle_preferences_dir(), file) || save_is_valid(hle_game_dir(), file);
+}
+
+static void remember_save(const char *file)
+{
+    char path[4200];
+    FILE *f;
+    snprintf(path, sizeof path, "%s/%s", hle_preferences_dir(), LAST_SAVE_NOTE);
+    f = fopen(path, "wb");
+    if (f) {
+        fputs(file, f);
+        fclose(f);
+    }
+}
+
+/* The save noted by remember_save, else (deleted, or saves of an older version) the newest one of the
+ * player's own. */
+static int last_save(char *out, size_t cap)
+{
+    const char *dir = hle_preferences_dir();
+    char path[4700];
+    char name[512];
+    uint64_t newest = 0;
+    int isdir = 0;
+    FILE *f;
+    OsDir *d;
+    out[0] = 0;
+    snprintf(path, sizeof path, "%s/%s", dir, LAST_SAVE_NOTE);
+    f = fopen(path, "rb");
+    if (f) {
+        size_t n = fread(out, 1, cap - 1, f);
+        fclose(f);
+        out[n] = 0;
+        if (!strpbrk(out, "/\\:\r\n") && save_exists(out)) {
+            return 1;
+        }
+        out[0] = 0;
+    }
+    d = os_dir_open(dir);
+    while (d && os_dir_next(d, name, sizeof name, &isdir) == 1) {
+        const char *dot = strrchr(name, '.');
+        uint64_t time = 0;
+        snprintf(path, sizeof path, "%s/%s", dir, name);
+        if (!isdir && dot && same_name(dot, ".RRS") && strlen(name) < cap && save_is_valid(dir, name) &&
+            os_path_stat(path, NULL, NULL, &time) && time > newest) {
+            newest = time;
+            snprintf(out, cap, "%s", name);
+        }
+    }
+    if (d) {
+        os_dir_close(d);
+    }
+    return out[0] != 0;
+}
+
+/* Before the game starts: let it continue the last game that was loaded or saved. */
+void hle_continue_last_save(void)
+{
+    char file[RR_SAVE_NAME_MAX + 8];
+    if (last_save(file, sizeof file)) {
+        memcpy(g_mem + GAME_FILE, file, strlen(file) + 1);
+        hle_log("continue: %s", file);
+    }
+}
+
+/* The game keeps the old file name when the player picks a character for a new Big Game, so Save Game
+ * would replace the loaded save. Without a name it asks for one. */
+void hle_new_game(void)
+{
+    if (rd32(GAME_MODE) == GAME_MODE_BIG && rd8(GAME_FILE)) {
+        hle_log("new game: no save file yet");
+        wr8(GAME_FILE, 0);
+    }
+}
+
 /* The game writes a save without a word, so Save Game looked as if it did nothing. */
 void hle_save_written(const char *path, int ok)
 {
@@ -106,6 +222,7 @@ void hle_save_written(const char *path, int ok)
     if (ok && file > dir) {
         file[-1] = 0;
         describe_file(dir, file, info, sizeof info);
+        remember_save(file);
     }
     *dot = 0;
     if (ok) {
@@ -271,6 +388,9 @@ static void file_dialog(Cpu *c, int save)
     wr16(ofn + OFN_FILEOFFSET, 0);
     wr16(ofn + OFN_FILEEXT, (uint16_t)(strlen(name) + 1));
     hle_log("%s: %s", save ? "save game" : "load game", full);
+    if (!save && save_exists(full)) {
+        remember_save(full);
+    }
     hle_ret(c, 1, 1);
 }
 

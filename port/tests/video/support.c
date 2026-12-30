@@ -199,6 +199,8 @@ _Noreturn void hle_missing(const char *dll, const char *name, const uint32_t *ar
     hle_abort("missing import %s!%s", dll, name);
 }
 
+void hle_new_game(void) {} /* saves (comdlg32.c) are not part of these tests */
+
 void hle_log(const char *fmt, ...)
 {
     va_list ap;

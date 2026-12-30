@@ -1,0 +1,29 @@
+# starts in the last save's Big Game: Restroom, Select Character, then Save Game must ask for a name and leave the old save alone
+6000 key down 32
+6100 key up 32
+0 text Electronic Arts
+800 key down 32
+900 key up 32
+6000 mouse move 40 431
+6400 mouse down 0
+6550 mouse up 0
+11000 mouse move 420 431
+11400 mouse down 0
+11550 mouse up 0
+16000 mouse move 60 322
+16400 mouse down 0
+16550 mouse up 0
+21000 mouse move 40 431
+21400 mouse down 0
+21550 mouse up 0
+26000 mouse move 420 431
+26400 mouse down 0
+26550 mouse up 0
+31000 mouse move 60 155
+31400 mouse down 0
+31550 mouse up 0
+34000 char 78
+34100 char 101
+34200 char 119
+35000 key down 13
+35100 key up 13

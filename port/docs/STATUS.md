@@ -1,4 +1,4 @@
-# Status (2026-12-29, v1.2.2)
+# Status (2026-12-30, v1.2.3)
 
 "Checked" means seen in a scripted run or a test on Windows x64. Older notes in `docs/hle/` describe
 earlier states; where they disagree, this file is current.
@@ -20,6 +20,8 @@ earlier states; where they disagree, this file is current.
   `port_options.txt` in the save folder. The volume was measured in captured sound.
 - Customise touch controls (options panel): dragging a button, its size, saving, and the new places in a race.
 - Typing: Restroom > Player Name with keys and characters as an on-screen keyboard sends them, Backspace, Enter.
+- Continuing the last save at the start: noted save, no note, note of a deleted save, damaged save, no saves, after
+  loading another save, after saving a new character's game.
 - Save Game: asks for a name the first time, afterwards writes the same file; both show "Game saved: ...".
 - Widescreen at 1600x720: all five tracks raced or ridden by the demo for about 30 s each, and switched off and on
   during a race. No holes at the sides, road and dash in the middle. With it off the picture is the original one.
@@ -37,6 +39,7 @@ earlier states; where they disagree, this file is current.
   still stays black, `log.txt` in the app's files tells which of these ran.
 - Widescreen on a phone; its cost in frame rate; a whole race; Mano-a-Mano.
 - Export saves, on a phone and on a PC.
+- The sprite crash fix (see Sprite loader) and continuing the last save, on a phone.
 - On a phone: the on-screen keyboard, the system file chooser for Load Game and `SaveProvider`, the touch layout
   editor, the options panel, and the "game only / with video clips" choice at the first import.
 - Clips on a phone, including "Add the video clips?" for game files imported earlier; skipping with a gamepad.
@@ -83,6 +86,15 @@ Menus, dialogs and clips are 640x480 pictures and keep their shape.
 A multimedia timer killed while its callback waited for the guest lock still ran once, on a freed music buffer (crash
 in 0x412860, seen once on the way from a menu into a race). `hle/winmm_timer.c` now drops such a callback.
 
+## Sprite loader
+Seen on a phone with v1.2.2: a crash in 0x42e850 during a race, with pixel data in a sprite's width field. A thread of
+the game (0x4660d0) loads bikes and scenery into four slots the picture is drawn from. The draw list is checked for
+replaced sprites (0x4227f0) before 0x4688e0 locks the surface, and our guest lock could be handed over during those
+DirectDraw calls: a load then replaced sprites that were about to be drawn. `keep_lock` in `hle/k32_thread.c` allows no
+handover there, nor halfway through a load.
+The natural crash was not reproduced on a PC. Swapping a visible slot's data at that point on purpose crashed four of
+five races, one of them in 0x42e850. `RR_YIELD_STRESS=1` hands the lock over at every chance, to find such places.
+
 ## Typing
 The menus' text field sets 0x5abcf0 and keeps its text at 0x604440; dialogs use Edit controls. While one of them takes
 text (`update_typing` in `hle/user32.c`) the on-screen keyboard is open, the text is repeated at the top of the screen
@@ -97,7 +109,12 @@ as in the original), which opens the save list before the load list. Both looked
 replace the wanted save with the new game. Now each list says what it does, and replacing asks again with No preselected.
 Save Game writes to the current file without any sign in the original, and is switched off while the game has no file
 (string 0x5a1774, see `allow_first_save` in `hle/user32.c`). The port shows a line for every written save and keeps the
-entry on; the game's own handler (0x45ade0) then asks for a name. This is the one place where the port changes game data.
+entry on; the game's own handler (0x45ade0) then asks for a name.
+At the start the game loads the save named at 0x604320 (0x461483 calls 0x43f580, like Load Game). The port writes the
+last loaded or written save there (`hle_continue_last_save`): the name in `last_save.txt` in the save folder, else the
+newest valid save in that folder. Missing or damaged saves are skipped and the game starts as before.
+Picking a character for a new Big Game (0x4376b0) kept the old file name, so Save Game would have replaced the loaded
+save; `hle_new_game` clears the name and Save Game asks for one.
 On Android, Load Game opens the system's file chooser (`pickSave` in `RoadRashActivity`). `SaveProvider` offers
 `filesDir/saves` there and in the Files app as "Road Rash saved games"; a save from anywhere else is checked and
 copied in, never over another one. Without a file chooser the port's own list appears.
@@ -112,6 +129,7 @@ without a window or sound and writes a contact sheet to `docs/hle/evidence/`. `m
 `RR_TOUCH=1` shows the touch controls on a PC, `RR_WINDOW_SIZE=<w>x<h>` sets the window size.
 With `SDL_VIDEO_DRIVER=offscreen`, `SDL_RENDER_DRIVER=software` and `RR_RENDER_SHOT=<bmp>` a run draws the window,
 overlays included, without showing it: `options.txt`, `options-pc.txt`, `widerace.txt`, `widetoggle.txt`.
+`loadsave.txt` and `newgame.txt` need a scratch save folder holding a save.
 Use a short interval (50 ms) for menus: a screen drawn once inside the interval is not captured.
 Set `ROADRASH_PREFS` to a scratch folder holding a copy of `registry.dat`. `RR_TIME_SCALE=<2..8>`
 speeds up the game clock, but with 4 and 6 the race never started: do not rely on it yet.
