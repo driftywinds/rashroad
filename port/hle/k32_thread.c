@@ -163,6 +163,28 @@ static int thread_start_now(K32Thread *t)
     return 1;
 }
 
+/* Is `ret` a return address on this thread's stack, at most `words` words up? */
+static int returns_to(Cpu *c, uint32_t ret, uint32_t words)
+{
+    uint32_t sp = c->gpr[4];
+    uint32_t top = rd32(c->fs_base + 4u); /* TEB: stack base */
+    for (; words > 0 && sp + 4u <= top; words--, sp += 4u) {
+        if (rd32(sp) == ret) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* The race's sprite loader (thread 0x4660d0) reads bikes and scenery into slots the picture is
+ * drawn from. The draw list is checked for replaced sprites (0x4227f0) before the drawing
+ * (0x4688e0) locks the surface: a load during those DirectDraw calls left it with pointers into
+ * another file's data (crash in 0x42e850). So no handover there, nor halfway through a load. */
+static int keep_lock(Cpu *c)
+{
+    return returns_to(c, 0x468914u, 64u) || returns_to(c, 0x466199u, 1024u);
+}
+
 void hle_kernel32_CreateThread(Cpu *c)
 {
     uint32_t stack_size = karg(c, 1), entry = karg(c, 2), param = karg(c, 3);
@@ -187,6 +209,7 @@ void hle_kernel32_CreateThread(Cpu *c)
         hle_ret(c, 0, 6);
         return;
     }
+    g_rr_keep_lock = keep_lock;
     t->entry = entry;
     t->param = param;
     t->stack_size = stack_size;

@@ -191,9 +191,14 @@ void rr_leave_blocking(void)
 /* Preemption point, called after every Windows API call. On Windows guest threads run side by
  * side; here one global lock runs them one at a time, and the race loop never sleeps (it polls
  * the clock). Without a handover the texture loader and the timer callbacks would starve.
- * If somebody has been queued while we ran for at least 0.5 ms, let them in first. */
-static void lock_yield(void)
+ * If somebody has been queued while we ran for at least 0.5 ms, let them in first, unless the
+ * game is in the middle of something the others must not see (g_rr_keep_lock).
+ * RR_YIELD_STRESS=1 hands over at every chance, to find such places. */
+int (*g_rr_keep_lock)(Cpu *c);
+
+static void lock_yield(Cpu *c)
 {
+    static int stress = -1;
     unsigned seen;
     uint64_t start;
     int depth = t_lock_depth;
@@ -201,8 +206,14 @@ static void lock_yield(void)
     if (depth <= 0 || t_blocked_depth != 0 || atomic_load(&g_lock_waiting) <= 0) {
         return;
     }
+    if (stress < 0) {
+        stress = getenv("RR_YIELD_STRESS") != NULL;
+    }
     start = lock_clock_ns();
-    if (start - g_slice_start < 500000u) {
+    if (!stress && start - g_slice_start < 500000u) {
+        return;
+    }
+    if (g_rr_keep_lock && g_rr_keep_lock(c)) {
         return;
     }
     seen = atomic_load(&g_lock_taken);
@@ -279,7 +290,7 @@ void rr_trace_call(uint32_t site, uint32_t target)
     g_call_target[slot] = target;
     g_call_count++;
     t_last_call_site = site;
-    if (target - 0x440000u < 0x30000u && g_rr_call_hook) {
+    if (target - 0x430000u < 0x40000u && g_rr_call_hook) {
         g_rr_call_hook(target);
     }
 }
@@ -610,7 +621,7 @@ void dispatch(Cpu *c, uint32_t addr)
     c->eip = addr;
     fn(c);
     if (addr >= 0xf0000000u) {
-        lock_yield();
+        lock_yield(c);
     }
 }
 
