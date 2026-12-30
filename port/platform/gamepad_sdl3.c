@@ -145,6 +145,13 @@ static int16_t gamepad_axis(SDL_Gamepad *p, SDL_GamepadAxis a)
     return (int16_t)v;
 }
 
+/* Up is negative for SDL and positive for XInput. */
+static int16_t gamepad_up(SDL_Gamepad *p, SDL_GamepadAxis a)
+{
+    int v = -(int)gamepad_axis(p, a);
+    return (int16_t)(v > 32767 ? 32767 : v);
+}
+
 /* The stick or trigger pushed further wins. */
 static int16_t further(int16_t a, int16_t b)
 {
@@ -215,9 +222,9 @@ int rr_gamepad_get(unsigned user, RrGamepadState *out)
         s.left_trigger = left > s.left_trigger ? left : s.left_trigger;
         s.right_trigger = right > s.right_trigger ? right : s.right_trigger;
         s.lx = further(s.lx, gamepad_axis(p, SDL_GAMEPAD_AXIS_LEFTX));
-        s.ly = further(s.ly, gamepad_axis(p, SDL_GAMEPAD_AXIS_LEFTY));
+        s.ly = further(s.ly, gamepad_up(p, SDL_GAMEPAD_AXIS_LEFTY));
         s.rx = further(s.rx, gamepad_axis(p, SDL_GAMEPAD_AXIS_RIGHTX));
-        s.ry = further(s.ry, gamepad_axis(p, SDL_GAMEPAD_AXIS_RIGHTY));
+        s.ry = further(s.ry, gamepad_up(p, SDL_GAMEPAD_AXIS_RIGHTY));
     }
     SDL_UnlockJoysticks();
     if (!found) {

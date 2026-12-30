@@ -67,9 +67,12 @@ int main(void)
     SDL_SetJoystickVirtualButton(j, SDL_GAMEPAD_BUTTON_SOUTH, true);
     SDL_SetJoystickVirtualAxis(j, SDL_GAMEPAD_AXIS_LEFTX, -30000);
     SDL_SetJoystickVirtualAxis(j, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, 32767);
+    SDL_SetJoystickVirtualAxis(j, SDL_GAMEPAD_AXIS_LEFTY, -32768); /* up */
+    SDL_SetJoystickVirtualAxis(j, SDL_GAMEPAD_AXIS_RIGHTY, 32767); /* down */
     s = state(&on);
     check(on && (s.buttons & 0x1000u), "button of the second controller");
     check(s.lx < -29000, "stick of the second controller");
+    check(s.ly == 32767 && s.ry == -32767, "up is positive, down negative");
     check(s.right_trigger == 255, "trigger of the second controller");
     check(!rr_gamepad_get(1, &s), "only controller 0 exists");
     SDL_DetachVirtualJoystick(idle);

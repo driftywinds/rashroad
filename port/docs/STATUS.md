@@ -1,4 +1,4 @@
-# Status (2026-12-30, v1.2.4)
+# Status (2026-12-30, v1.2.5)
 
 "Checked" means seen in a scripted run or a test on Windows x64. Older notes in `docs/hle/` describe
 earlier states; where they disagree, this file is current.
@@ -102,7 +102,8 @@ listed. Android also lists remotes, sensors and virtual devices that have arrow 
 key for controllers: one of them in front made the real controller dead (issue 1 looks like this; not confirmed on
 that phone). Now controller 0 is everything connected taken together (`platform/gamepad_sdl3.c`), the one used last
 rumbles, and on Android devices without a stick count as keyboards (`SDL_HINT_TV_REMOTE_AS_JOYSTICK`). The log names
-every controller. Rumble did nothing before: SDL wants 0..65535, not 0..1.
+every controller. Up to v1.2.4 the sticks' up and down were swapped (SDL: up is negative, XInput: positive), seen in the
+Restroom's menu and also used for running on foot. Rumble did nothing before: SDL wants 0..65535, not 0..1.
 Tested with SDL's virtual controllers (`tests/audio/test_gamepad_sdl.c`, and races with an idle device in front and a
 controller connecting before and during the race).
 
