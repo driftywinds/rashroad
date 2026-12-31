@@ -39,11 +39,14 @@
 #define R_WINDOW_NS 10000000000ull
 #define R_JOIN_NS 500000000ull
 #define R_JOIN_STEP_NS 500000000ull
+#define R_ROOM_NS 500000000ull
+#define R_ROOM_TRIES 10 /* then the relay is taken for one without lobbies */
 
 enum {
     M_HELLO = 0x01, M_JOIN = 0x02, M_PING = 0x03, M_SEND = 0x04, M_LIST = 0x05, M_PATH_OK = 0x06, M_LEAVE = 0x07,
+    M_ROOM = 0x08,
     M_CHALLENGE = 0x81, M_WELCOME = 0x82, M_REFUSED = 0x83, M_PONG = 0x84, M_DELIVER = 0x85,
-    M_PLAYERS = 0x86, M_PATH = 0x87, M_GONE = 0x88
+    M_PLAYERS = 0x86, M_PATH = 0x87, M_GONE = 0x88, M_ROOM_OK = 0x89
 };
 enum { ST_OFF = 0, ST_CONNECTING = 1, ST_CONNECTED = 2, ST_FAILED = 3 };
 enum { PH_IDLE = 0, PH_HELLO, PH_WELCOME };
@@ -84,6 +87,7 @@ static struct {
 
     int phase, tries, step, refused_code, retry_hold, gone_retry;
     int perm_fail;      /* REFUSED 1/5: nothing more is sent until the next rr_net_start */
+    int open;            /* the relay asks for no password: one left over from another server is not used */
     int ever_connected;  /* a WELCOME was received in this start: later sends fail soft */
     uint64_t gen;        /* set by every start; a thread only touches g while it matches its own gen */
     uint8_t nonce[16], cookie[16];
@@ -101,6 +105,10 @@ static struct {
     int list_state; /* 0 idle, 1 collecting pages, 2 complete */
     Page page;
     uint64_t list_cnt;
+
+    char room[17];       /* the private lobby's code, empty = public; asked for again after every WELCOME */
+    int room_ok, room_tries;
+    uint64_t room_at;    /* when to ask (again) */
 
     int state;
     char message[96];
@@ -265,6 +273,16 @@ size_t rr_relay_enc_leave(uint8_t *o, const uint8_t S[8])
     return 13;
 }
 
+size_t rr_relay_enc_room(uint8_t *o, const uint8_t S[8], const char *code)
+{
+    size_t n = strlen(code);
+    memcpy(o, "RRL1", 4);
+    o[4] = M_ROOM;
+    memcpy(o + 5, S, 8);
+    memcpy(o + 13, code, n);
+    return 13 + n;
+}
+
 /* ---- decoders: 1 = valid, -1/0 = malformed (dropped, no answer) ---- */
 int rr_relay_dec_challenge(const uint8_t *m, size_t n, const uint8_t N[16], uint8_t cookie[16], uint8_t *flags)
 {
@@ -386,6 +404,12 @@ int rr_relay_dec_gone(const uint8_t *m, size_t n, const uint8_t S[8])
     return n == 13 && m[4] == M_GONE && memcmp(m + 5, S, 8) == 0;
 }
 
+int rr_relay_dec_room_ok(const uint8_t *m, size_t n, const uint8_t S[8], const char *code)
+{
+    return n == 13 + strlen(code) && m[4] == M_ROOM_OK && memcmp(m + 5, S, 8) == 0
+           && memcmp(m + 13, code, n - 13) == 0;
+}
+
 /* ---- helpers (mutex held) ---- */
 static void set_message(const char *msg)
 {
@@ -437,7 +461,7 @@ static void start_attempt(void)
 static void send_join(void)
 {
     uint8_t o[120];
-    size_t n = rr_relay_enc_join(o, g.nonce, g.cookie, g.password[0] ? g.password : NULL,
+    size_t n = rr_relay_enc_join(o, g.nonce, g.cookie, g.password[0] && !g.open ? g.password : NULL,
                                  (const uint8_t *)g.name, strlen(g.name));
     if (g.own_ip) {
         /* joining again: ask for the address we had, the other players still send to it */
@@ -460,6 +484,14 @@ static void send_ping(void)
         g.pong_pending = 1;
         tx(o, rr_relay_enc_ping(o, g.S, g.seq, listen_flag()));
     }
+}
+
+static void send_room(void)
+{
+    uint8_t o[32];
+    g.room_tries++;
+    g.room_at = rnow() + R_ROOM_NS;
+    tx(o, rr_relay_enc_room(o, g.S, g.room));
 }
 
 static void send_list(uint16_t offset)
@@ -534,7 +566,7 @@ static void on_challenge(const uint8_t *m, int len)
     if (!rr_relay_dec_challenge(m, (size_t)len, g.nonce, cookie, &flags)) {
         return; /* not for our nonce */
     }
-    (void)flags;
+    g.open = !(flags & 1u);
     memcpy(g.cookie, cookie, 16);
     g.phase = PH_WELCOME;
     g.tries = 2;
@@ -576,6 +608,11 @@ static void on_welcome(const uint8_t *m, int len)
     /* first PING at once: tells the relay that the game listens on 6995 */
     g.seq = 0;
     send_ping();
+    g.room_ok = !g.room[0]; /* a new session starts in the public lobby */
+    g.room_tries = 0;
+    if (!g.room_ok) {
+        send_room();
+    }
 }
 
 static void on_refused(uint8_t code)
@@ -807,6 +844,9 @@ static void advance(uint64_t now)
         if (now >= g.next_ping_ns) {
             send_ping();
         }
+        if (!g.room_ok && g.room_tries < R_ROOM_TRIES && now >= g.room_at) {
+            send_room();
+        }
         if (g.list_want_ns && now >= g.list_want_ns && now - g.list_last_ns >= R_LIST_NS - 100000000ull) {
             if (g.players_called_ns && now - g.players_called_ns <= R_WINDOW_NS) {
                 start_list();
@@ -933,6 +973,11 @@ static void incoming(int fd)
             }
             break;
         }
+        case M_ROOM_OK:
+            if (g.state == ST_CONNECTED && rr_relay_dec_room_ok(buf, (size_t)len, g.S, g.room)) {
+                g.room_ok = 1;
+            }
+            break;
         case M_GONE:
             if (g.state == ST_CONNECTED && rr_relay_dec_gone(buf, (size_t)len, g.S)) {
                 on_gone();
@@ -1306,6 +1351,10 @@ int rr_relay_send(int fd, const void *data, int len, uint32_t dip, uint16_t dpor
         unlock();
         return g.ever_connected ? 0 : RR_WSAENETDOWN;
     }
+    if (dip == 0xffffffffu && !g.room_ok) {
+        unlock();
+        return 0; /* a private game is not announced before the relay has put us into its lobby */
+    }
     (void)rr_net_lan_send(g.fd, o, (int)rr_relay_enc_send(o, g.S, (uint16_t)s->port, dip, dport, data, (size_t)len),
                           g.srv_ip, g.srv_port);
     rr_relay_test_sent++;
@@ -1368,11 +1417,11 @@ void rr_relay_describe(char *out, size_t size)
         waiting += g_sock[i].qlen;
     }
     snprintf(out, size, "relay %s as 10.77.%u.%u, %u online, ping %d ms, heard %u ms ago, sent %d, joins %d, lost %d,"
-             " waiting packets %u, dropped full %d bad %d foreign %d", names[g.state & 3],
+             " waiting packets %u, dropped full %d bad %d foreign %d, %s lobby%s", names[g.state & 3],
              (unsigned)((g.own_ip >> 8) & 255), (unsigned)(g.own_ip & 255), (unsigned)g.online,
              g.ping_seen ? g.pong_rtt_ms : -1, (unsigned)(real_ms() - g.last_rx_ms), rr_relay_test_sent,
              rr_relay_test_welcomes, rr_relay_test_gone, waiting, rr_relay_test_qdropped, rr_relay_test_dropped,
-             rr_relay_test_foreign);
+             rr_relay_test_foreign, g.room[0] ? "private" : "public", g.room_ok ? "" : " (not confirmed)");
     unlock();
 }
 
@@ -1384,6 +1433,8 @@ void rr_relay_status(RrNetStatus *out)
     out->ip = g.own_ip;
     out->online = g.online;
     out->ping_ms = (g.pong_pending || !g.ping_seen) ? -1 : g.pong_rtt_ms;
+    memcpy(out->lobby, g.room, sizeof out->lobby);
+    out->lobby_state = g.room_ok ? 0 : g.room_tries < R_ROOM_TRIES ? 1 : 2;
     unlock();
 }
 
@@ -1414,6 +1465,20 @@ void rr_relay_refresh_players(void)
         uint64_t now = rnow();
         g.players_called_ns = now; /* refresh: ask at once (or as soon as the 3 s pace allows) */
         g.list_want_ns = now;
+    }
+    unlock();
+}
+
+void rr_relay_lobby(const char *code)
+{
+    lock();
+    if (g.active && strcmp(g.room, code) != 0) {
+        snprintf(g.room, sizeof g.room, "%s", code);
+        g.room_ok = 0;
+        g.room_tries = 0;
+        g.room_at = 0;
+        g_nplayers = 0; /* the other lobby's players */
+        g.list_state = 0;
     }
     unlock();
 }
@@ -1463,6 +1528,7 @@ int rr_relay_start(const char *server, const char *password, const char *name)
     g.phase = PH_HELLO;
     g.list_state = 0;
     g.list_want_ns = 0;
+    g.room_ok = 1; /* the public lobby */
     g.active = 1;
     g.running = 1;
     g.stop = 0;

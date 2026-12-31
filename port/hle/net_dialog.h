@@ -13,7 +13,7 @@ void rr_wsock32_transport_changed(void);
 /* net_dialog.c: the port's list of games in place of the game's (weak in user32.c: 0 = use the game's). */
 int rr_net_join_dialog(uint32_t *result);
 /* net_dialog.c: says what to do next, over the game's own pages (weak in wsock32.c: nothing). */
-typedef enum { RR_HINT_HOSTING, RR_HINT_CONNECTED, RR_HINT_NO_ANSWER } RrNetHint;
+typedef enum { RR_HINT_HOSTING, RR_HINT_CONNECTED, RR_HINT_NO_ANSWER, RR_HINT_HOST_PICKS } RrNetHint;
 void rr_net_hint(RrNetHint hint);
 
 /* One game somebody hosts: its last announcement (57 bytes, see net_filter.c) and when it came. */
@@ -44,6 +44,11 @@ size_t rr_netui_escape(const char *in, char *out, size_t cap);
 int rr_netui_unescape(const char *in, char *out, size_t cap);
 /* 1 when s is 1..32 bytes of valid UTF-8 without control characters (relay/PROTOCOL.md). */
 int rr_netui_valid_name(const char *s);
+/* A private game's code: 6 characters. The random bytes give letters and digits that cannot be mistaken
+ * for each other. rr_netui_code_type takes one typed byte (0x08 removes the last); 1 when it changed. */
+#define RR_NET_CODE_LEN 6
+void rr_netui_code_make(const uint8_t random[RR_NET_CODE_LEN], char out[RR_NET_CODE_LEN + 1]);
+int rr_netui_code_type(char code[RR_NET_CODE_LEN + 1], int ch);
 /* 1 when s is host, host:port or [v6]:port with a port 1..65535 (the form net.c parses). */
 int rr_netui_valid_server(const char *s);
 /* 1 when Connect may be used: the server is valid and the name is, blanks at both ends aside. */

@@ -1,5 +1,7 @@
 //! UDP relay server. The protocol is described in PROTOCOL.md, the settings in README.md.
 
+#![forbid(unsafe_code)]
+
 mod config;
 mod crypto;
 mod health;

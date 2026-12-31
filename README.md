@@ -41,18 +41,23 @@ Tap the small dash gauge; drag it to move it.
 One player hosts, the others join. In Mano-a-Mano:
 1. The host chooses **Host** > **TCP/IP**, connects, presses **Host** and picks level, cars and a character.
 2. The others choose **Join** > **TCP/IP**, connect to the same place, pick the host's game and press **Join**.
-3. When everybody is in, all open the **Bulletin Board** and pick the same race.
+3. When everybody is in, the host opens the **Bulletin Board** and picks the race. It starts for everybody.
 
 There are two ways to connect:
 - **Local network**: the game's own LAN play. All players must be on the same network.
-- **Online server**: over the internet through a relay server. Everybody enters the same address and password.
+- **Online server**: over the internet through a relay server. The public server `rashrelay.drifty.win` is filled in;
+  just press **Connect**. To use another one, everybody enters the same address and password.
+
+Online games are public: everybody on the server sees them in the list. To play only with friends, the host presses
+**Make private** and sends them the 6-character code it shows. They press **Enter code** in the list of games and type it.
+Players without the code do not see the game or its players.
 
 **Change server** in both pages goes back to this choice. The fields take Ctrl+C, Ctrl+X and Ctrl+V, and have
 Paste and Clear buttons for phones.
 
-Nobody has to open ports at home, except on the relay itself. There is no public relay: one of the players runs one,
-for example on a small VPS with Docker. [`relay/README.md`](relay/README.md) explains how. Use a password and play only
-with people you trust: the game's data is not encrypted. The modem, serial and IPX choices of the menu are not supported.
+Nobody has to open ports at home. You can also run your own relay, for example on a small VPS with Docker;
+[`relay/README.md`](relay/README.md) explains how. The game's data is not encrypted, so do not write anything secret in
+the chat. The modem, serial and IPX choices of the menu are not supported.
 
 This is new and has had little testing so far.
 

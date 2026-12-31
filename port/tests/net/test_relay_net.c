@@ -233,7 +233,7 @@ static int relay_spawn(const char *exe, uint16_t port, const char *password)
             }
             p += n;
         }
-        total += strlen(bind) + strlen(password) + 40;
+        total += strlen(bind) + strlen(password) + 64;
         env = (char *)malloc(total);
         if (!env) {
             FreeEnvironmentStringsA(old);
@@ -743,6 +743,22 @@ int main(int argc, char **argv)
         rr_net_stop();
     }
     proxy_stop();
+
+    /* ---- 1c. private lobby: confirmed, and an open one for the next start ---- */
+    snprintf(srv, sizeof srv, "127.0.0.1:%u", (unsigned)relay_port);
+    CHECK(rr_net_start(RR_NET_RELAY, srv, "secret", "Alice") == 0);
+    CHECK(wait_connected(5000));
+    rr_net_status(&st);
+    CHECK(st.lobby[0] == 0 && st.lobby_state == 0);
+    rr_net_lobby("K7QF2M");
+    rr_net_status(&st);
+    CHECK(strcmp(st.lobby, "K7QF2M") == 0 && st.lobby_state == 1);
+    for (i = 0; i < 100 && st.lobby_state == 1; i++) {
+        delay_ms(20);
+        rr_net_status(&st);
+    }
+    CHECK(st.lobby_state == 0);
+    rr_net_stop();
 
     /* ---- 1b. proxy delays every packet by 700 ms: retries and late answers still connect ---- */
     CHECK(proxy_start(2, relay_port) == 0);

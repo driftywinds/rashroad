@@ -240,6 +240,36 @@ int rr_netui_valid_name(const char *s)
     return 1;
 }
 
+void rr_netui_code_make(const uint8_t random[RR_NET_CODE_LEN], char out[RR_NET_CODE_LEN + 1])
+{
+    static const char set[] = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; /* no I, L, O, 0, 1 */
+    int i;
+    for (i = 0; i < RR_NET_CODE_LEN; i++) {
+        out[i] = set[random[i] % (sizeof set - 1)];
+    }
+    out[i] = 0;
+}
+
+int rr_netui_code_type(char code[RR_NET_CODE_LEN + 1], int ch)
+{
+    size_t n = strlen(code);
+    if (ch == 0x08) {
+        if (n > 0) {
+            code[n - 1] = 0;
+        }
+        return n > 0;
+    }
+    if (ch >= 'a' && ch <= 'z') {
+        ch -= 'a' - 'A';
+    }
+    if (n >= RR_NET_CODE_LEN || !((ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9'))) {
+        return 0;
+    }
+    code[n] = (char)ch;
+    code[n + 1] = 0;
+    return 1;
+}
+
 /* The form platform/net.c's rr_net_parse_hostport takes: "host", "host:port" (1..65535) or
  * "[v6]" / "[v6]:port". A bare IPv6 address needs its brackets, as there. */
 int rr_netui_valid_server(const char *s)

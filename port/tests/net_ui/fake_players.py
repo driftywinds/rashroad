@@ -20,7 +20,7 @@ import sys
 import time
 
 MAGIC = b"RRL1"
-M_HELLO, M_JOIN, M_PING, M_SEND, M_LIST, M_PATH_OK, M_LEAVE = 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07
+M_HELLO, M_JOIN, M_PING, M_SEND, M_LIST, M_PATH_OK, M_LEAVE, M_ROOM = 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08
 M_CHALLENGE, M_WELCOME, M_REFUSED, M_PONG, M_DELIVER, M_PLAYERS, M_PATH, M_GONE = 0x81, 0x82, 0x83, 0x84, 0x85, 0x86, 0x87, 0x88
 
 
@@ -51,6 +51,10 @@ def enc_list(s, req, offset):
 
 def enc_path_ok(s, check):
     return MAGIC + bytes([M_PATH_OK]) + s + check
+
+
+def enc_room(s, code):
+    return MAGIC + bytes([M_ROOM]) + s + code.encode("ascii")
 
 
 def enc_leave(s):
@@ -85,6 +89,7 @@ def selftest(vectors_path):
     check("list", enc_list(s, 7, 40))
     check("path_ok", enc_path_ok(s, bytes([0x40]) * 8))
     check("leave", enc_leave(s))
+    check("room", enc_room(s, "K7QF2M"))
     # empty_join_auth: no password on the relay; the client still hashes with the empty key
     a = hmac.new(b"", b"RRL1-join" + bytes(16) + bytes(16) + b"x", hashlib.sha256).digest()
     if a.hex() != v["empty_join_auth"]:

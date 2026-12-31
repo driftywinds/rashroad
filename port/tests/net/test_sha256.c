@@ -15,6 +15,8 @@ size_t rr_relay_enc_send(uint8_t *, const uint8_t[8], uint16_t, uint32_t, uint16
 size_t rr_relay_enc_list(uint8_t *, const uint8_t[8], uint16_t, uint16_t);
 size_t rr_relay_enc_path_ok(uint8_t *, const uint8_t[8], const uint8_t[8]);
 size_t rr_relay_enc_leave(uint8_t *, const uint8_t[8]);
+size_t rr_relay_enc_room(uint8_t *, const uint8_t[8], const char *);
+int rr_relay_dec_room_ok(const uint8_t *, size_t, const uint8_t[8], const char *);
 int rr_relay_dec_challenge(const uint8_t *, size_t, const uint8_t[16], uint8_t[16], uint8_t *);
 int rr_relay_dec_welcome(const uint8_t *, size_t, const uint8_t[16], uint8_t[8], uint32_t *, uint16_t *);
 int rr_relay_dec_refused(const uint8_t *, size_t, const uint8_t[16], uint8_t *);
@@ -232,6 +234,11 @@ static void vectors(const char *path)
         } else if (strcmp(name, "leave") == 0) {
             n = rr_relay_enc_leave(msg, S_DEFAULT);
             VCHECK(vl == (int)n && memcmp(msg, vec, n) == 0);
+        } else if (strcmp(name, "room") == 0 || strcmp(name, "room_public") == 0) {
+            n = rr_relay_enc_room(msg, S_DEFAULT, name[4] ? "" : "K7QF2M");
+            VCHECK(vl == (int)n && memcmp(msg, vec, n) == 0);
+        } else if (strcmp(name, "room_ok") == 0) {
+            VCHECK(rr_relay_dec_room_ok(vec, (size_t)vl, S_DEFAULT, "K7QF2M") == 1 && rr_relay_dec_room_ok(vec, (size_t)vl, S_DEFAULT, "K7QF2N") == 0);
         } else {
             printf("vectors: unknown vector %s (%d bytes) not checked\n", name, vl);
         }

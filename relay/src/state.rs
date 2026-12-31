@@ -33,6 +33,10 @@ const MAX_REMEMBERED: usize = 1024;
 pub const BROADCAST_FANOUT_PER_SEC: u64 = 5000;
 pub const BROADCAST_FANOUT_BURST: u64 = 10000;
 
+/// Most log events kept between two ticks: a flood of refused JOINs must not fill the memory or
+/// the log.
+const MAX_EVENTS: usize = 200;
+
 /// Addresses are handed out from 10.77.0.1.
 const BASE: u32 = u32::from_be_bytes([10, 77, 0, 0]);
 const SUBNET: u32 = 0x0001_0000;
@@ -47,7 +51,8 @@ pub struct OsRng;
 
 impl Rng for OsRng {
     fn next_u64(&mut self) -> u64 {
-        getrandom::u64().unwrap_or(0)
+        // Without random numbers session ids could be guessed: stop (Docker starts the relay again).
+        getrandom::u64().expect("random numbers from the operating system")
     }
 }
 
@@ -242,6 +247,9 @@ struct Session {
     listening: bool,
     last_broadcast: Option<Instant>,
     last_play: Option<Instant>,
+    /// The private lobby's code; empty = the public lobby. Only sessions with the same code see
+    /// and reach each other.
+    room: Vec<u8>,
     /// Cookie of the JOIN that made the session; a repeated JOIN must carry it too.
     cookie: [u8; proto::COOKIE_LEN],
     /// The JOIN was answered on an IPv6 socket.
@@ -354,7 +362,11 @@ pub struct Relay {
     remembered: HashMap<JoinKey, RememberedEntry>,
     remembered_order: VecDeque<JoinKey>,
     addresses: Addresses,
+    /// HELLO and JOIN per source address. Senders are not proven here: with forged addresses the
+    /// table can be filled, so a full table does not refuse (see `ip_allowed`).
     ips: IpLimits,
+    /// JOINs with a valid cookie, and lobby codes: only addresses that can really receive.
+    proven_ips: IpLimits,
     /// Relay-wide broadcast fan-out bucket, started at the first broadcast.
     broadcast_fanout: Option<Bucket>,
     /// The first time seen; cookie slots count from it.
@@ -377,6 +389,7 @@ impl Relay {
             remembered_order: VecDeque::new(),
             addresses: Addresses::default(),
             ips: IpLimits::default(),
+            proven_ips: IpLimits::default(),
             broadcast_fanout: None,
             epoch: None,
             stats: Stats::default(),
@@ -457,6 +470,7 @@ impl Relay {
                 self.path_ok(now, from, session, &check, out)
             }
             ClientMessage::Leave { session } => self.leave(now, from, session, out),
+            ClientMessage::Room { session, code } => self.room(now, from, session, code, out),
         }
     }
 
@@ -486,13 +500,28 @@ impl Relay {
         (now.saturating_duration_since(epoch).as_millis() / SLOT.as_millis()) as u64
     }
 
-    /// HELLO and JOIN share one bucket per source IP, or per IPv6 /64 prefix. Without a
-    /// bucket the relay does not answer at all.
+    /// HELLO and JOIN share one bucket per source IP, or per IPv6 /64 prefix. When forged
+    /// addresses have filled the table, unknown ones pass: refusing them would lock out every new
+    /// player. The answers are no longer than the questions, and a JOIN is checked again in
+    /// `proven_allowed` once its cookie shows that the address is real.
     fn ip_allowed(&mut self, now: Instant, from: SocketAddr) -> bool {
-        if self.ips.take(ip_key(from.ip()), now) {
+        let key = ip_key(from.ip());
+        if self.ips.is_full_for(key) {
+            self.stats.ip_table_refused += 1;
             return true;
         }
-        self.stats.ip_table_refused += 1;
+        if self.ips.take(key, now) {
+            return true;
+        }
+        self.stats.rate_limited += 1;
+        false
+    }
+
+    /// The same limit for addresses that have proven they can receive.
+    fn proven_allowed(&mut self, now: Instant, from: SocketAddr) -> bool {
+        if self.proven_ips.take(ip_key(from.ip()), now) {
+            return true;
+        }
         self.stats.rate_limited += 1;
         false
     }
@@ -555,6 +584,10 @@ impl Relay {
             self.refuse(now, from, key, nonce, proto::COOKIE_EXPIRED, None, out);
             return;
         }
+        // Before the password: guessing it is limited per address, whatever the first table holds.
+        if !self.proven_allowed(now, from) {
+            return;
+        }
         if !crypto::auth_ok(self.password.as_deref(), cookie, nonce, &name, auth) {
             self.refuse(
                 now,
@@ -592,7 +625,11 @@ impl Relay {
         let wanted = wanted.map(Ipv4Addr::from);
         if let Some(old) = wanted.and_then(|ip| self.by_virtual.get(&ip).copied()) {
             let silent = self.sessions.get(&old).is_some_and(|s| {
-                s.name == name && now.saturating_duration_since(s.last_seen) >= TAKEOVER_TIME
+                // From the same place only: names and addresses are in the player list, so they
+                // prove nothing.
+                s.name == name
+                    && ip_key(s.current.ip()) == source_key
+                    && now.saturating_duration_since(s.last_seen) >= TAKEOVER_TIME
             });
             if silent {
                 self.expire(now, old);
@@ -623,6 +660,7 @@ impl Relay {
                 listening: false,
                 last_broadcast: None,
                 last_play: None,
+                room: Vec::new(),
                 cookie: *cookie,
                 v6,
             },
@@ -650,6 +688,10 @@ impl Relay {
 
     fn refusal(&mut self, from: SocketAddr, code: u8, name: Option<&[u8]>) {
         self.stats.refusals += 1;
+        // An expired cookie can come from a forged address, as often as somebody likes: counted only.
+        if code == proto::COOKIE_EXPIRED || self.events.len() >= MAX_EVENTS {
+            return;
+        }
         let ip = ipv4(from.ip()).unwrap_or(Ipv4Addr::UNSPECIFIED);
         self.events.push(Event::Refused {
             code,
@@ -841,6 +883,7 @@ impl Relay {
             return;
         };
         let source_ip = s.ip.octets();
+        let room = s.room.clone();
         if dest_ip == proto::BAD_BROADCAST_IP {
             let allowed = self
                 .sessions
@@ -853,7 +896,7 @@ impl Relay {
             let targets: Vec<u64> = self
                 .sessions
                 .iter()
-                .filter(|(id, t)| **id != session && t.listening)
+                .filter(|(id, t)| **id != session && t.listening && t.room == room)
                 .map(|(id, _)| *id)
                 .collect();
             // The relay-wide cap: one token per delivered broadcast datagram. If the
@@ -892,7 +935,7 @@ impl Relay {
             .by_virtual
             .get(&dest_virtual)
             .copied()
-            .filter(|id| self.sessions.contains_key(id));
+            .filter(|id| self.sessions.get(id).is_some_and(|t| t.room == room));
         let Some(target) = target else {
             self.stats.dropped += 1;
             return;
@@ -937,8 +980,15 @@ impl Relay {
         }
         let check = self.new_check();
         self.arrived(session, from, now, check, out);
-        let mut order: Vec<(Ipv4Addr, u64)> =
-            self.sessions.iter().map(|(id, s)| (s.ip, *id)).collect();
+        let Some(room) = self.sessions.get(&session).map(|s| s.room.clone()) else {
+            return;
+        };
+        let mut order: Vec<(Ipv4Addr, u64)> = self
+            .sessions
+            .iter()
+            .filter(|(_, s)| s.room == room)
+            .map(|(id, s)| (s.ip, *id))
+            .collect();
         order.sort_unstable();
         let total = order.len();
         let mut chosen = Vec::new();
@@ -979,6 +1029,35 @@ impl Relay {
             );
         }
         out.push((dest, msg));
+    }
+
+    /// Moves the session into the lobby with this code (empty: the public one).
+    fn room(
+        &mut self,
+        now: Instant,
+        from: SocketAddr,
+        session: u64,
+        code: Vec<u8>,
+        out: &mut Vec<(SocketAddr, Vec<u8>)>,
+    ) {
+        if !self.admit(now, from, session, 13 + code.len(), out) {
+            return;
+        }
+        let known = self.sessions.get(&session).is_some_and(|s| s.room == code);
+        // Per address, so that codes cannot be found by trying. Repeating the current one is free.
+        if !known && !self.proven_allowed(now, from) {
+            return;
+        }
+        let check = self.new_check();
+        self.arrived(session, from, now, check, out);
+        if let Some(s) = self.sessions.get_mut(&session) {
+            out.push((mapped(s.current, s.v6), proto::room_ok(session, &code)));
+            if !known {
+                s.room = code;
+                s.last_broadcast = None;
+                s.last_play = None;
+            }
+        }
     }
 
     fn path_ok(
@@ -1050,6 +1129,7 @@ impl Relay {
     /// Timers: the IP table, remembered JOINs, timeouts. Call once a second.
     pub fn tick(&mut self, now: Instant) {
         self.ips.purge(now);
+        self.proven_ips.purge(now);
         self.trim_remembered(now);
         let mut idle: Vec<u64> = self
             .sessions

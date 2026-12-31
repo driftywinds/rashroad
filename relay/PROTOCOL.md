@@ -31,9 +31,11 @@ identifies the client and is its secret. `N` is the client's random 16-byte nonc
 | 0x06 | PATH_OK | client | S, check[8] |
 | 0x07 | LEAVE | client | S |
 | 0x88 | GONE | relay | S as received: no such session, join again |
+| 0x08 | ROOM | client | S, lobby code: 6..16 characters A-Z and 0-9, or nothing for the public lobby |
+| 0x89 | ROOM_OK | relay | S, the code as received: the client is in this lobby now |
 
 A PLAYERS entry is: virtual ip[4], state u8, name length u8, name. As many entries as fit into 1200 bytes; the client
-asks again with a higher offset. The asking client is included. Order: by virtual ip.
+asks again with a higher offset. The asking client is included, and only clients in the same lobby. Order: by virtual ip.
 
 ## Joining
 
@@ -51,11 +53,21 @@ The client repeats HELLO and JOIN after 0.5, 1, 2 and 4 s, then reports that the
 - The client sends PING every 10 s, and at once when its flags change. The relay forgets a client after 40 s without a
   valid message, or at LEAVE. After GONE, or after 30 s without an answer, the client joins again and
   asks for the address it had (`wanted`). It gets it unless somebody else has it, so a running game goes on after a
-  relay restart. A session of the same name that was silent for 20 s gives up the address.
+  relay restart. A session of the same name from the same network address that was silent for 20 s gives up the
+  address.
 - A valid message for a session from a new address (a phone changed networks) is processed, but answers and game data
   keep going to the old address until the new one has returned PATH_OK. The relay sends at most one PATH per second
   and session. This stops a client from pointing its traffic at somebody else.
 - GONE goes to the sender of any session message with an unknown S; it is never longer than what it answers.
+
+## Lobbies
+
+Every session starts in the public lobby. ROOM moves it into the private lobby with that code; there is no list of
+codes and no answer that tells whether anybody else is in one. Clients in different lobbies do not see each other in
+PLAYERS, and nothing is delivered between them, neither broadcasts nor direct messages. The client repeats ROOM every
+0.5 s until ROOM_OK, and sends it again after every WELCOME, because a new session is in the public lobby. An older
+relay does not answer; after 10 tries the client says so. Changing the lobby counts against a limit per address
+(below), so codes cannot be found by trying: a six-character code is one of 887 million.
 
 ## Addresses and delivery
 
@@ -73,7 +85,8 @@ address in the last 10 s. If several apply: 2, then 3, then 1.
 ## Rate limits (token buckets, per session unless noted)
 
 1000 messages/s (burst 2000), 256 KiB/s (burst 512 KiB), broadcasts 10/s (burst 20), LIST 5/s (burst 20),
-HELLO and JOIN 10/s (burst 30) per source IP. What exceeds a limit is dropped.
+HELLO and JOIN 10/s (burst 30) per source IP. What exceeds a limit is dropped. JOINs with a valid cookie and changes
+of the lobby are counted once more, 10/s (burst 30) per source IP, in a table that forged addresses cannot fill.
 
 ## Security notes
 

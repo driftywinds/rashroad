@@ -170,6 +170,11 @@ impl IpLimits {
         true
     }
 
+    /// The table has no place for `key`: nothing is known about it.
+    pub fn is_full_for(&self, key: IpKey) -> bool {
+        self.entries.len() >= self.cap && !self.entries.contains_key(&key)
+    }
+
     /// Drops entries not used for a minute; their buckets are full again by then.
     pub fn purge(&mut self, now: Instant) {
         self.entries

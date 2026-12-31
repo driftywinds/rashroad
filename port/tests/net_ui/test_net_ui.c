@@ -27,6 +27,21 @@ static void test_utf8(void)
     CHECK(!rr_netui_valid_utf8("\xff", 1));
 }
 
+static void test_code(void)
+{
+    static const uint8_t random[RR_NET_CODE_LEN] = { 0, 30, 31, 255, 8, 100 };
+    char code[RR_NET_CODE_LEN + 1] = "";
+    const char *typed = "k7-q f2\nm9";
+    CHECK((rr_netui_code_make(random, code), strcmp(code, "A9AHJH") == 0));
+    for (code[0] = 0; *typed; typed++) {
+        rr_netui_code_type(code, *typed);
+    }
+    CHECK(strcmp(code, "K7QF2M") == 0); /* what does not belong into it is skipped, nor more than six */
+    CHECK(rr_netui_code_type(code, 0x08) && strcmp(code, "K7QF2") == 0);
+    code[0] = 0;
+    CHECK(!rr_netui_code_type(code, 0x08) && !rr_netui_code_type(code, 0xc3));
+}
+
 static void test_edit(void)
 {
     char b[64];
@@ -286,6 +301,7 @@ static void test_text(void)
 int main(void)
 {
     test_utf8();
+    test_code();
     test_edit();
     test_trim();
     test_escape();

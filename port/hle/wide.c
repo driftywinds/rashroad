@@ -19,6 +19,7 @@
 #include "../runtime/mem.h"
 #include "video_internal.h"
 #include "wide.h"
+extern void rr_net_race_call(uint32_t target) __attribute__((weak)); /* net_race.c */
 
 void hle_new_game(void); /* comdlg32.c */
 
@@ -145,6 +146,12 @@ static void renderer_call(uint32_t target)
     }
     case 0x4376b0u: /* a character is picked */
         hle_new_game();
+        break;
+    case 0x442010u:
+    case 0x442350u:
+        if (rr_net_race_call) {
+            rr_net_race_call(target);
+        }
         break;
     default:
         break;

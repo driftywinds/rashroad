@@ -4,6 +4,7 @@
  * Winsock error number (-10038 ...); rr_net_socket returns a descriptor >= 0 or 0 on failure. */
 #ifndef RR_PLATFORM_NET_H
 #define RR_PLATFORM_NET_H
+#include <stddef.h>
 #include <stdint.h>
 #ifdef __cplusplus
 extern "C" {
@@ -25,6 +26,8 @@ typedef struct {
     uint32_t ip;         /* host order */
     int online;
     int ping_ms;         /* -1 until a PONG arrived */
+    char lobby[17];      /* the private lobby's code; empty = the public lobby */
+    int lobby_state;     /* 0 in it, 1 asked for, 2 the server does not know lobbies (too old) */
 } RrNetStatus;
 void rr_net_status(RrNetStatus *out);
 
@@ -36,6 +39,11 @@ typedef struct {
 /* Copies the last player list received (RELAY); returns the number of entries. */
 int rr_net_players(RrNetPlayer *out, int max);
 void rr_net_refresh_players(void);
+/* RELAY: moves into the private lobby with this code (6..16 characters A-Z 0-9), or with "" into the
+ * public one. Only players in the same lobby see and reach each other. Kept until the next start. */
+void rr_net_lobby(const char *code);
+/* Random bytes from the operating system. */
+void rr_net_random(void *out, size_t len);
 
 /* UDP socket calls with Winsock semantics. ip/port are host order. */
 int rr_net_socket(void);

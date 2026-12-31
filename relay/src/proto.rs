@@ -9,6 +9,7 @@ pub const SEND: u8 = 0x04;
 pub const LIST: u8 = 0x05;
 pub const PATH_OK: u8 = 0x06;
 pub const LEAVE: u8 = 0x07;
+pub const ROOM: u8 = 0x08;
 
 pub const CHALLENGE: u8 = 0x81;
 pub const WELCOME: u8 = 0x82;
@@ -18,6 +19,7 @@ pub const DELIVER: u8 = 0x85;
 pub const PLAYERS: u8 = 0x86;
 pub const PATH: u8 = 0x87;
 pub const GONE: u8 = 0x88;
+pub const ROOM_OK: u8 = 0x89;
 
 /// REFUSED codes.
 pub const WRONG_PASSWORD: u8 = 1;
@@ -38,6 +40,8 @@ pub const COOKIE_FLAG_PASSWORD: u8 = 1;
 pub const MAX_MSG: usize = 1200;
 pub const MAX_PAYLOAD: usize = 1024;
 pub const MAX_NAME: usize = 32;
+/// A private lobby's code: this many characters A-Z and 0-9. No code = the public lobby.
+pub const ROOM_CODE: std::ops::RangeInclusive<usize> = 6..=16;
 pub const BAD_BROADCAST_IP: [u8; 4] = [255; 4];
 pub const FLAG_LISTENING: u8 = 1;
 
@@ -112,6 +116,11 @@ pub enum ClientMessage {
     Leave {
         session: u64,
     },
+    Room {
+        session: u64,
+        /// Empty: the public lobby.
+        code: Vec<u8>,
+    },
 }
 
 /// Parses one datagram. HELLO is padded with zeros to 64 bytes; padding is not checked.
@@ -172,6 +181,24 @@ pub fn parse(datagram: &[u8]) -> Option<ClientMessage> {
         LEAVE if body.len() == 8 => ClientMessage::Leave {
             session: be64(body, 0)?,
         },
+        ROOM if body.len() == 8
+            || body
+                .len()
+                .checked_sub(8)
+                .is_some_and(|n| ROOM_CODE.contains(&n)) =>
+        {
+            let code = body.get(8..)?;
+            if !code
+                .iter()
+                .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
+            {
+                return None;
+            }
+            ClientMessage::Room {
+                session: be64(body, 0)?,
+                code: code.to_vec(),
+            }
+        }
         _ => return None,
     };
     Some(msg)
@@ -267,6 +294,13 @@ pub fn gone(session: u64) -> Vec<u8> {
     out
 }
 
+pub fn room_ok(session: u64, code: &[u8]) -> Vec<u8> {
+    let mut out = start(ROOM_OK, 8 + code.len());
+    out.extend_from_slice(&session.to_be_bytes());
+    out.extend_from_slice(code);
+    out
+}
+
 pub fn hello(nonce: &[u8; NONCE_LEN]) -> Vec<u8> {
     let mut out = vec![0u8; HELLO_LEN];
     out[..4].copy_from_slice(&MAGIC);
@@ -331,6 +365,14 @@ pub fn path_ok(session: u64, check: &[u8; CHECK_LEN]) -> Vec<u8> {
     let mut out = start(PATH_OK, 16);
     out.extend_from_slice(&session.to_be_bytes());
     out.extend_from_slice(check);
+    out
+}
+
+#[cfg(test)]
+pub fn room(session: u64, code: &[u8]) -> Vec<u8> {
+    let mut out = start(ROOM, 8 + code.len());
+    out.extend_from_slice(&session.to_be_bytes());
+    out.extend_from_slice(code);
     out
 }
 
@@ -501,6 +543,27 @@ mod tests {
     }
 
     #[test]
+    fn room_codes() {
+        let code = |c: &[u8]| match parse(&room(S, c)) {
+            Some(ClientMessage::Room { session: S, code }) => Some(code),
+            _ => None,
+        };
+        for good in [&b""[..], b"K7QF2M", b"ABCDEFGH01234567"] {
+            assert_eq!(code(good).as_deref(), Some(good));
+        }
+        for bad in [
+            &b"A"[..],
+            b"ABCDE",
+            b"abcdef",
+            b"ABC DE",
+            b"ABCDEF\0",
+            b"ABCDEFGH012345678",
+        ] {
+            assert_eq!(code(bad), None, "{bad:?}");
+        }
+    }
+
+    #[test]
     fn padding_and_oversize() {
         let mut hello = vec![b'R', b'R', b'L', b'1', 1];
         hello.extend_from_slice(&N);
@@ -524,7 +587,8 @@ mod tests {
     #[test]
     fn unknown_or_relay_types_are_rejected() {
         let types = [
-            0u8, 8, 0x80, CHALLENGE, WELCOME, REFUSED, PONG, DELIVER, PLAYERS, PATH, GONE, 0xFF,
+            0u8, 9, 0x80, CHALLENGE, WELCOME, REFUSED, PONG, DELIVER, PLAYERS, PATH, GONE, ROOM_OK,
+            0xFF,
         ];
         for kind in types {
             let mut d = examples().into_iter().nth(6).expect("leave").1;
@@ -706,6 +770,9 @@ mod tests {
             ("list".into(), v(&list(S, 7, 40))),
             ("path_ok".into(), v(&path_ok(S, &K))),
             ("leave".into(), v(&leave(S))),
+            ("room".into(), v(&room(S, b"K7QF2M"))),
+            ("room_public".into(), v(&room(S, b""))),
+            ("room_ok".into(), v(&room_ok(S, b"K7QF2M"))),
         ]
     }
 

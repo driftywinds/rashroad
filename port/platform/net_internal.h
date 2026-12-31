@@ -52,7 +52,6 @@ int rr_net_resolve(const char *name, uint32_t *host_ip);
 const char *rr_net_name(void);        /* 1 found */
 uint64_t rr_net_mono_ns(void);
 int rr_net_parse_hostport(const char *s, char *host, size_t hcap, uint16_t *port);
-void rr_net_random(void *out, size_t len);
 
 /* net_relay.c */
 int rr_relay_start(const char *server, const char *password, const char *name);
@@ -68,6 +67,7 @@ int rr_relay_pending(int fd);
 void rr_relay_status(RrNetStatus *out);
 int rr_relay_players(RrNetPlayer *out, int max);
 void rr_relay_refresh_players(void);
+void rr_relay_lobby(const char *code);
 int rr_relay_active(void);
 void rr_relay_stop(void);
 

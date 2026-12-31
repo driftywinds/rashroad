@@ -7,8 +7,8 @@ the destination address. One UDP port (7995 by default), one binary, no database
 
 The protocol is in [PROTOCOL.md](PROTOCOL.md). **Game data is not encrypted**, just
 as on a LAN: anybody on the path can read it and take over a session. The password
-keeps strangers out and is never sent over the network. Session ids are secrets
-sent in clear, so do not run a relay for people you do not trust.
+keeps strangers out and is never sent over the network. Without one the relay is
+open to everybody; see [Running it as a public relay](#running-it-as-a-public-relay).
 
 ## Start on a VPS with Docker
 
@@ -51,6 +51,25 @@ The Rust version of the image is the tag in the first line of the [Dockerfile](D
 `FROM rust:1.101-bookworm`. To move to another Rust release, change that tag to an
 existing `rust:<version>-bookworm` image (the builder and the binary must be built
 together) and rebuild.
+
+## Running it as a public relay
+
+The game connects to a public relay unless the player enters another server, so the relay is built to stand open to
+everybody (empty `RELAY_PASSWORD`):
+
+- **The program.** Safe Rust only (`unsafe` is forbidden in it), no files, no commands, no database, no admin interface. A
+  datagram is parsed with fixed lengths and never executed or stored; game data is only passed on. The build checks the
+  dependencies against the RustSec list of known holes.
+- **The container.** An empty image with one static binary: no shell, no package manager. It runs as an unprivileged
+  user, on a read-only file system, without any Linux capability, cannot gain new rights, and has limits on memory, CPU
+  and processes. Only UDP 7995 is published. Keep these lines in `compose.yaml`.
+- **Abuse.** Forged senders get no more bytes than they send and cannot lock others out; joins, lobby codes, messages,
+  bytes and broadcasts are limited; the log has a fixed size.
+- **Players.** Private games use a code: others neither see nor reach the players in them. Traffic is not encrypted.
+
+No program can promise to have no holes. Keep the server's system and Docker up to date, update the relay now and then
+(`docker compose pull && docker compose up -d`), and do not mount the Docker socket or other folders into this container.
+A flood larger than the server's connection can only be stopped by the provider.
 
 ## Settings
 

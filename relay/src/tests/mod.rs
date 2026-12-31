@@ -1494,18 +1494,23 @@ fn rate_limit_hello_and_join_per_ip() {
 fn ip_table_hard_cap() {
     let t = Instant::now();
     let mut relay = relay_open();
-    let mut accepted = 0;
     for i in 0..10_001u32 {
         let from = SocketAddr::from((Ipv4Addr::from(0x0A00_0001 + i), 5000));
-        if hello(&mut relay, t, from, &mk_nonce(i)).is_some() {
-            accepted += 1;
-        }
+        assert!(hello(&mut relay, t, from, &mk_nonce(i)).is_some());
     }
-    assert_eq!(accepted, 10_000, "at most 10000 per-IP entries");
-    assert_eq!(relay.ip_table_len(), 10_000);
-    // New HELLOs from new addresses are refused without an answer while the table is full.
+    assert_eq!(relay.ip_table_len(), 10_000, "at most 10000 per-IP entries");
+    // Forged addresses can fill the table; a new player still gets in.
     let fresh = SocketAddr::from((Ipv4Addr::new(192, 0, 2, 1), 5000));
-    assert!(exchange(&mut relay, t, fresh, &proto::hello(&mk_nonce(1))).is_empty());
+    client(&mut relay, t, fresh, b"Alice");
+    // But an address that proves itself is limited all the same (30 at once, then 10/s).
+    let mut answered = 0;
+    for i in 0..100u32 {
+        let nonce = mk_nonce(20_000 + i);
+        let (cookie, _) = hello(&mut relay, t, fresh, &nonce).expect("challenge");
+        let msg = proto::join(&nonce, &cookie, &[1; 32], b"Eve");
+        answered += exchange(&mut relay, t, fresh, &msg).len();
+    }
+    assert_eq!(answered, 29, "password guesses");
     // Idle entries are purged by tick; after a minute new addresses fit again.
     let t1 = t + Duration::from_secs(61);
     relay.tick(t1);
@@ -1596,7 +1601,12 @@ fn random_input_never_panics_or_amplifies() {
             && data.get(..4) == Some(&proto::MAGIC[..])
             && matches!(
                 data[4],
-                proto::PING | proto::SEND | proto::LIST | proto::PATH_OK | proto::LEAVE
+                proto::PING
+                    | proto::SEND
+                    | proto::LIST
+                    | proto::PATH_OK
+                    | proto::LEAVE
+                    | proto::ROOM
             )
             && matches!(
                 u64::from_be_bytes(data.get(5..13).unwrap().try_into().unwrap()),
@@ -1697,6 +1707,92 @@ fn a_wanted_address_in_use_or_outside_the_subnet_is_not_given() {
         [8, 8, 8, 8],
     );
     assert_eq!(outside, [10, 77, 0, 5]);
+}
+
+/// Sets the lobby and returns whether the relay confirmed it.
+fn room(relay: &mut Relay, now: Instant, c: &Client, code: &[u8]) -> bool {
+    let out = exchange(relay, now, c.addr, &proto::room(c.session, code));
+    out == [(c.addr, proto::room_ok(c.session, code))]
+}
+
+/// How many players the client's list has.
+fn listed(relay: &mut Relay, now: Instant, c: &Client) -> u16 {
+    let out = exchange(relay, now, c.addr, &proto::list(c.session, 1, 0));
+    let msg = &out.first().expect("list").1;
+    u16::from_be_bytes([msg[15], msg[16]])
+}
+
+#[test]
+fn a_private_lobby_is_seen_and_reached_only_with_its_code() {
+    let now = Instant::now();
+    let mut relay = relay_open();
+    let host = client(&mut relay, now, client_addr(1, 1000), b"Host");
+    let friend = client(&mut relay, now, client_addr(2, 1000), b"Friend");
+    let stranger = client(&mut relay, now, client_addr(3, 1000), b"Stranger");
+    for c in [&host, &friend, &stranger] {
+        exchange(&mut relay, now, c.addr, &proto::ping(c.session, 1, 1));
+    }
+    let all = [255; 4];
+    let announce = proto::send(host.session, 6995, all, 6995, b"game");
+    assert_eq!(exchange(&mut relay, now, host.addr, &announce).len(), 2);
+
+    assert!(room(&mut relay, now, &host, b"K7QF2M"));
+    assert!(exchange(&mut relay, now, host.addr, &announce).is_empty());
+    assert_eq!(listed(&mut relay, now, &host), 1);
+    assert_eq!(listed(&mut relay, now, &stranger), 2);
+    // Not even with the address known from before.
+    let knock = proto::send(stranger.session, 7000, host.ip, 6996, b"hi");
+    assert!(exchange(&mut relay, now, stranger.addr, &knock).is_empty());
+    assert!(room(&mut relay, now, &stranger, b"K7QF2N"));
+    assert!(exchange(&mut relay, now, stranger.addr, &knock).is_empty());
+
+    assert!(room(&mut relay, now, &friend, b"K7QF2M"));
+    let got = exchange(&mut relay, now, host.addr, &announce);
+    assert_eq!(got.len(), 1);
+    assert_eq!(got[0].0, friend.addr);
+    let hi = proto::send(friend.session, 7000, host.ip, 6996, b"hi");
+    assert_eq!(exchange(&mut relay, now, friend.addr, &hi).len(), 1);
+    assert_eq!(listed(&mut relay, now, &friend), 2);
+
+    // Back to the public lobby.
+    assert!(room(&mut relay, now, &host, b""));
+    assert!(exchange(&mut relay, now, friend.addr, &hi).is_empty());
+}
+
+#[test]
+fn lobby_codes_cannot_be_tried_quickly() {
+    let now = Instant::now();
+    let mut relay = relay_open();
+    let eve = client(&mut relay, now, client_addr(1, 1000), b"Eve");
+    let tried = (0..1000)
+        .filter(|i| room(&mut relay, now, &eve, format!("AAA{i:03}").as_bytes()))
+        .count();
+    assert_eq!(tried, 29, "30 at once, one of them was the JOIN");
+    // Asking for the current one again is always answered: the answer may have been lost.
+    assert!(room(&mut relay, now, &eve, b"AAA028"));
+}
+
+#[test]
+fn a_silent_session_is_not_given_to_another_address() {
+    let now = Instant::now();
+    let mut relay = relay_open();
+    let alice = client(&mut relay, now, client_addr(1, 1000), b"Alice");
+    let later = now + Duration::from_secs(30);
+    let thief = rejoin(&mut relay, later, client_addr(9, 1001), b"Alice", alice.ip);
+    assert_ne!(thief, alice.ip);
+    assert_eq!(relay.session_count(), 2);
+}
+
+#[test]
+fn a_flood_of_refused_joins_does_not_fill_the_log() {
+    let now = Instant::now();
+    let mut relay = relay_open();
+    for i in 0..5000u32 {
+        let from = SocketAddr::from((Ipv4Addr::from(0x0A00_0001 + i), 5000));
+        let msg = proto::join(&mk_nonce(i), &[0; 16], &[0; 32], b"Eve");
+        exchange(&mut relay, now, from, &msg);
+    }
+    assert!(relay.take_events().is_empty());
 }
 
 #[test]

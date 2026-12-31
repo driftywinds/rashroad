@@ -210,6 +210,13 @@ int rr_net_players(RrNetPlayer *out, int max)
     return g_mode == RR_NET_RELAY ? rr_relay_players(out, max) : 0;
 }
 
+void rr_net_lobby(const char *code)
+{
+    if (g_mode == RR_NET_RELAY) {
+        rr_relay_lobby(code);
+    }
+}
+
 void rr_net_refresh_players(void)
 {
     if (g_mode == RR_NET_RELAY) {

@@ -1,4 +1,4 @@
-# Status (2026-12-31, v1.3.2)
+# Status (2026-12-31, v1.3.3)
 
 "Checked" means seen in a scripted run or a test on Windows x64. Older notes in `docs/hle/` describe
 earlier states; where they disagree, this file is current.
@@ -51,7 +51,7 @@ earlier states; where they disagree, this file is current.
 - Clips on a phone, including "Add the video clips?" for game files imported earlier; skipping with a gamepad.
 - Buying a bike.
 - Multiplayer: two PCs on a real LAN, more than two players, a race to the finish and a
-  second race. On Android: joining since the fix in v1.3.2, and the Paste button.
+  results after it. On Android: the private game and code pages, and the Paste button.
 - Android: the end of the program since v1.3.1 (`leave` in `hle/k32_thread.c`). Before, each end could count as a crash.
 - The gamepad and touch paths of the port's own dialogs.
 
@@ -153,6 +153,12 @@ relay of `relay/PROTOCOL.md`, a virtual LAN 10.77.x.y). `hle/net_dialog.c` asks 
 which it does each time TCP/IP is picked, so the server can be changed there. For Join it also replaces the game's list
 of games (dialog 100, 0x42de30): it reads the same announcements and leaves the chosen one at 0x618020 as the game does.
 Hints over the lobby say what to do next, or that a host did not answer.
+`hle/net_race.c` makes the host choose the race. In the original every player votes in the Bulletin Board, the majority
+wins and a tie is drawn. Now a joiner's copy votes the host's race by itself, a joiner's own pick is taken back, and the
+host counts only its own vote. The messages are the game's own.
+Private games: the relay keeps players with different codes apart (ROOM in `relay/PROTOCOL.md`), so they do not see each
+other's games or packets. This needs relay 0.2.0; with an older one the dialog says so. The default server is
+`DEFAULT_SERVER` in `hle/net_dialog.c`.
 `hle/net_filter.c` drops malformed datagrams before the game sees them.
 - Seen with two copies through the relay on one PC: lobby, chat lines, the same race at 53 to 60 fps, hits, falls, a bust.
   While both ride, the gap is the same on both screens (0.000 and 0.001).
@@ -176,6 +182,8 @@ Hints over the lobby say what to do next, or that a host did not answer.
 - The log explains a failed join without a switch: the time of day on every line, the first 40 packets of each socket, every
   network tick that was slow, late, cut short or handed the lock over with the reason, and every 5 s the ticks, waits, frames,
   relay and the state of each player's connection. `grep "net tick\|net 5s"` shows it.
+- Private game joined by its code, the joiner's own pick taken back, the host's race started for both, and a second race after
+  it: `net_race.py --ui --private --again`. Two copies only; more players are not tested.
 - `tools/net_race.py` repeats these runs without a window, with `--ui` through the dialogs. `play2.ps1` starts a relay and two windows to play in.
 - `RR_NET=lan` or `RR_NET=relay:<host>:<port>,<password>` with `RR_NET_NAME=<name>` skips the dialog; `RR_LOG_NET=1` logs
   all datagrams. `RR_DEBUG_PORT=<port>` opens a debug console on 127.0.0.1 (`help` lists its commands).

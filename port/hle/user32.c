@@ -992,6 +992,8 @@ void rr_modal_finished(void)
     }
 }
 
+extern void rr_net_race_follow(Cpu *c) __attribute__((weak)); /* net_race.c */
+
 static void pump_platform(Cpu *c)
 {
     RrVideoEvent ev;
@@ -1008,6 +1010,9 @@ static void pump_platform(Cpu *c)
     }
     rr_video_pump();
     hle_options_hold();
+    if (rr_net_race_follow) {
+        rr_net_race_follow(c);
+    }
     while (rr_video_poll_event(&ev)) {
         uint32_t target;
         if (ev.type == RR_VEVT_QUIT) {

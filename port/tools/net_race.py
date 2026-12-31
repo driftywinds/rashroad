@@ -3,6 +3,9 @@
   py tools/net_race.py <name> [--delay ms] [--jitter ms] [--loss percent] [--host-quit s] [--join-quit s]
                        [--limit s] [--relay-down s --relay-up s] [--tag build-tag]
                        [--ui]  (through the multiplayer dialogs; without it RR_NET skips them)
+                       [--private]  (with --ui: a private game, joined with its code)
+                       [--again]  (Bob tries to pick a race and must not; the host picks another one; both give up;
+                                  the host picks a second race)
                        [--sound]  (the real sound and picture output, into devices that nobody hears or sees)
                        [--real-window]  (with --sound: a real window that is never shown)
                        [--slow-read ms]  (every packet read by the game's network tick takes this long)
@@ -28,6 +31,7 @@ ROOT = os.environ.get('ROADRASH_ROOT', os.path.dirname(PORT))
 RELAY = os.path.join(os.path.dirname(PORT), 'relay', 'target', 'release', 'roadrash-relay.exe')
 QUIET = 0x08000000 | 0x4000  # no window, below normal priority
 PASSWORD = 'labpass'
+CODE = 'K7QF2M'
 
 
 class Proxy:
@@ -119,12 +123,33 @@ def start_relay(port, out):
                             stderr=subprocess.STDOUT, creationflags=QUIET)
 
 
-def start_game(name, script, quit_s, relay, out, tag, pump_ms=0, ui=False, sound=False):
+def key(ms, code):
+    return ['%d key down %d' % (ms, code), '%d key up %d' % (ms + 100, code)]
+
+
+def click(ms, x, y):
+    return ['%d mouse move %d %d' % (ms, x, y), '%d mouse move %d %d' % (ms + 1000, x, y),
+            '%d mouse down 0' % (ms + 1500), '%d mouse up 0' % (ms + 1700)]
+
+
+# extra steps of the scripts, in ms of the copy's own time (Bob starts 15 s after Alice)
+ENTER, ESC, LEFT, RIGHT = 13, 27, 37, 39
+PRIVATE = {'Alice': key(38500, RIGHT) + key(39000, ENTER) + key(39500, LEFT),
+           'Bob': key(29000, RIGHT) + key(30000, ENTER) + ['%d char %d' % (32000 + 100 * i, ord(c)) for i, c in enumerate(CODE)] + key(34000, ENTER)}
+AGAIN = {'Alice': key(82000, RIGHT) + key(105000, ESC) + key(106500, ESC)
+         + [e for t in range(118000, 160000, 4000) for e in key(t, ENTER)],
+         'Bob': click(55000, 30, 459) + key(60000, ENTER) + key(100000, ESC) + key(101500, ESC)
+         + [e for t in range(112000, 135000, 4000) for e in key(t, ENTER)]}
+
+
+def start_game(name, script, quit_s, relay, out, tag, pump_ms=0, ui=False, sound=False, extra=()):
     folder = os.path.join(out, name)
     for sub in ('prefs', 'frames'):
         os.makedirs(os.path.join(folder, sub), exist_ok=True)
     # events run in file order, so what comes after the quit has to go
     lines = [x.strip() for x in open(os.path.join(PORT, 'tools', 'driver', script)) if x.strip()]
+    if extra:
+        lines = sorted(lines + list(extra), key=lambda x: int(x.split()[0]))
     lines = [x for x in lines if int(x.split()[0]) < quit_s * 1000] + ['%d quit' % (quit_s * 1000)]
     path = os.path.join(folder, 'script.txt')
     with open(path, 'w') as f:
@@ -165,6 +190,8 @@ def main():
     p.add_argument('--server', default='')
     p.add_argument('--ui', action='store_true')
     p.add_argument('--sound', action='store_true')
+    p.add_argument('--private', action='store_true')
+    p.add_argument('--again', action='store_true')
     p.add_argument('--hz', type=int, default=0)
     p.add_argument('--slow-read', type=int, default=0)
     p.add_argument('--real-window', action='store_true')
@@ -187,15 +214,17 @@ def main():
         a.sound = 'device'
     if a.real_window:
         os.environ['RR_WINDOW_HIDDEN'] = '1'
+    os.environ['RR_NET_CODE'] = CODE
+    extra = {n: (PRIVATE[n] if a.private else []) + (AGAIN[n] if a.again else []) for n in ('Alice', 'Bob')}
     begin = time.time()
-    games = {'Alice': start_game('Alice', 'net-host%s.txt' % ui, a.host_quit, server, out, a.tag, a.pump, a.ui, a.sound)}
+    games = {'Alice': start_game('Alice', 'net-host%s.txt' % ui, a.host_quit, server, out, a.tag, a.pump, a.ui, a.sound, extra['Alice'])}
     done = {}
     down = up = False
     try:
         while time.time() - begin < a.limit and len(done) < 2:
             t = time.time() - begin
             if t > 15 and 'Bob' not in games:
-                games['Bob'] = start_game('Bob', 'net-join%s.txt' % ui, a.join_quit, server, out, a.tag, a.pump, a.ui, a.sound)
+                games['Bob'] = start_game('Bob', 'net-join%s.txt' % ui, a.join_quit, server, out, a.tag, a.pump, a.ui, a.sound, extra['Bob'])
             if relay and a.relay_down and t > a.relay_down and not down:
                 relay.kill()
                 down = True

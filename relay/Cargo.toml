@@ -1,6 +1,6 @@
 [package]
 name = "roadrash-relay"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "Relay server for Road Rash UDP multiplayer over the internet"
 publish = false
@@ -13,3 +13,7 @@ subtle = "2"
 tokio = { version = "1", features = ["net", "rt", "time", "signal", "macros"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[profile.release]
+# A bug ends the program at once instead of going on with a damaged state; Docker starts it again.
+panic = "abort"
