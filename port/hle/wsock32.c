@@ -8,6 +8,7 @@
 #include "hle.h"
 #include "api.h"
 #include "net_dialog.h"
+#include "net_fall.h"
 #include "net_filter.h"
 #include "net_log.h"
 #include "../runtime/dispatch.h"
@@ -108,7 +109,47 @@ static void filter_dropped(const char *why, int len, unsigned port, int sock)
     if (g_filter_seen_n < 8) {
         g_filter_seen[g_filter_seen_n++] = why;
     }
-    hle_log("wsock32: dropped %s (%d bytes, port %u, socket %d) - malformed", why, len, port, sock);
+    hle_log("wsock32: dropped %s (%d bytes, port %u, socket %d)", why, len, port, sock);
+}
+
+#define JOIN_ASK_PORT 6996
+#define JOIN_ASK_LEN 19
+#define JOIN_ASK_AGAIN_NS 1300000000ull
+static struct {
+    uint8_t data[JOIN_ASK_LEN];
+    uint32_t ip;
+    int left;
+    uint64_t due;
+} g_ask; /* the joiner's own request, see ask_again */
+
+/* The host gives a place for every request: 1 for one it has already read (ask_again of a joiner). */
+static int asked_before(uint32_t ip, const uint8_t *data)
+{
+    static struct { uint8_t data[JOIN_ASK_LEN]; uint32_t ip; uint64_t when; } seen[16];
+    static int next;
+    uint64_t now = hle_mono_ns();
+    int k;
+    for (k = 0; k < 16; k++) {
+        if (seen[k].when && now - seen[k].when < 10000000000ull && seen[k].ip == ip
+            && memcmp(seen[k].data, data, JOIN_ASK_LEN) == 0) {
+            return 1;
+        }
+    }
+    memcpy(seen[next].data, data, JOIN_ASK_LEN);
+    seen[next].ip = ip;
+    seen[next].when = now;
+    next = (next + 1) % 16;
+    return 0;
+}
+
+/* Why a datagram is not given to the game, or NULL. */
+static const char *packet_why(uint16_t port, uint32_t ip, const uint8_t *data, int len)
+{
+    const char *why = rr_net_packet_why(port, data, len);
+    if (!why && port == JOIN_ASK_PORT && len == JOIN_ASK_LEN && asked_before(ip, data)) {
+        why = "a request to join that came again";
+    }
+    return why;
 }
 
 /* ---- small helpers ---- */
@@ -667,7 +708,7 @@ void hle_wsock32_ioctlsocket(Cpu *c)
                 }
                 local_ok = rr_net_local(g_socks[i].fd, &lip, &lport) == 0;
                 if (local_ok) {
-                    const char *why = rr_net_packet_why((uint16_t)lport, g_socks[i].rxbuf, n);
+                    const char *why = packet_why((uint16_t)lport, dip, g_socks[i].rxbuf, n);
                     if (why) {
                         filter_dropped(why, n, (unsigned)lport, i);
                         continue; /* consumed and not reported: FIONREAD agrees with recv */
@@ -748,6 +789,33 @@ void hle_wsock32_setsockopt(Cpu *c)
     hle_ret(c, 0, 5);
 }
 
+/* A joiner asks the host for a place with one datagram (19 bytes to port 6996, the joiner's address in it) and
+ * then calls on its new socket for 5 s. When the one datagram is lost the host knows nothing of the joiner. So
+ * it is sent again while the calls stay unanswered. The host looks for requests every 0.5 s. */
+static void ask_again(int i)
+{
+    int fd;
+    if (g_ask.left == 0) {
+        return;
+    }
+    if (g_socks[i].recvd) {
+        g_ask.left = 0;
+        return;
+    }
+    if (hle_mono_ns() < g_ask.due) {
+        return;
+    }
+    g_ask.left--;
+    g_ask.due += JOIN_ASK_AGAIN_NS;
+    fd = rr_net_socket();
+    if (fd < 0) {
+        return;
+    }
+    rr_net_send(fd, g_ask.data, JOIN_ASK_LEN, g_ask.ip, JOIN_ASK_PORT);
+    rr_net_close(fd);
+    hle_log("wsock32: no answer yet, asking the host again");
+}
+
 /* Shared send path. Returns bytes sent, or -1 with the Winsock error already stored. */
 static int do_send(uint32_t s, uint32_t buf, uint32_t len, uint32_t sa, uint32_t salen, int fromto)
 {
@@ -784,6 +852,22 @@ static int do_send(uint32_t s, uint32_t buf, uint32_t len, uint32_t sa, uint32_t
     }
     log_first(&g_socks[i].sent, "send", i, (int)len, ip, port);
     log_hex("send", i, g_mem + buf, (int)len);
+    if (rr_net_fall_now && !fromto && len == RR_RACE_LEN && g_mem[buf] == 10) {
+        uint32_t now = rr_net_fall_now();
+        uint8_t again[RR_RACE_LEN];
+        while (rr_net_fall_due(i, now, again)) {
+            rr_net_send(g_socks[i].fd, again, RR_RACE_LEN, ip, port);
+        }
+        rr_net_fall_sent(i, g_mem + buf, (int)len, now);
+    }
+    if (len == JOIN_ASK_LEN && port == JOIN_ASK_PORT) {
+        memcpy(g_ask.data, g_mem + buf, JOIN_ASK_LEN);
+        g_ask.ip = ip;
+        g_ask.left = 2;
+        g_ask.due = hle_mono_ns() + JOIN_ASK_AGAIN_NS;
+    } else if (g_socks[i].connected) {
+        ask_again(i);
+    }
     g_wsa_error = 0;
     return (int)len; /* the transport returns an error code; send reports the bytes sent */
 }
@@ -856,7 +940,7 @@ static int do_recv(Cpu *c, int want_src)
                 return -1;
             }
             if (local_ok) {
-                const char *why = rr_net_packet_why((uint16_t)lport, g_socks[i].rxbuf, r);
+                const char *why = packet_why((uint16_t)lport, ip, g_socks[i].rxbuf, r);
                 if (why) {
                     filter_dropped(why, r, (unsigned)lport, i);
                     continue;
@@ -1089,12 +1173,17 @@ void hle_wsock32_gethostname(Cpu *c)
     }
     name = rr_net_mode() == RR_NET_RELAY ? g_player_name : (g_host_name[0] ? g_host_name : "RoadRash");
     n = strlen(name);
+    if (n > RR_GAME_NAME_MAX) {
+        for (n = RR_GAME_NAME_MAX; n > 0 && ((unsigned char)name[n] & 0xc0u) == 0x80u; n--) {
+        }
+    }
     if (n + 1 > len) {
         memcpy(g_mem + buf, name, len); /* truncated, no terminator, like Winsock */
         wsa_set(WSAEFAULT); hle_ret(c, (uint32_t)SOCKET_ERROR, 2);
         return;
     }
-    memcpy(g_mem + buf, name, n + 1);
+    memcpy(g_mem + buf, name, n);
+    g_mem[buf + n] = 0;
     g_wsa_error = 0;
     hle_ret(c, 0, 2);
 }

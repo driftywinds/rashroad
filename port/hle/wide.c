@@ -19,7 +19,8 @@
 #include "../runtime/mem.h"
 #include "video_internal.h"
 #include "wide.h"
-extern void rr_net_race_call(uint32_t target) __attribute__((weak)); /* net_race.c */
+extern void rr_net_race_call(Cpu *c, uint32_t target) __attribute__((weak)); /* net_race.c */
+extern void rr_net_fall_call(Cpu *c, uint32_t target) __attribute__((weak)); /* net_fall.c */
 
 void hle_new_game(void); /* comdlg32.c */
 
@@ -149,8 +150,19 @@ static void renderer_call(uint32_t target)
         break;
     case 0x442010u:
     case 0x442350u:
+    case 0x43a4e0u:
+    case 0x43a630u:
+    case 0x441170u:
+    case 0x441660u:
+    case 0x442910u:
         if (rr_net_race_call) {
-            rr_net_race_call(target);
+            rr_net_race_call(c, target);
+        }
+        break;
+    case 0x450170u:
+    case 0x453ea0u:
+        if (rr_net_fall_call) {
+            rr_net_fall_call(c, target);
         }
         break;
     default:

@@ -1,4 +1,4 @@
-# Status (2026-12-31, v1.3.3)
+# Status (2026-12-31, v1.3.4)
 
 "Checked" means seen in a scripted run or a test on Windows x64. Older notes in `docs/hle/` describe
 earlier states; where they disagree, this file is current.
@@ -156,6 +156,10 @@ Hints over the lobby say what to do next, or that a host did not answer.
 `hle/net_race.c` makes the host choose the race. In the original every player votes in the Bulletin Board, the majority
 wins and a tie is drawn. Now a joiner's copy votes the host's race by itself, a joiner's own pick is taken back, and the
 host counts only its own vote. The messages are the game's own.
+It also lets the host change level, cars and other bikers while waiting: the lobby's "Host" stays on as "Settings" and
+opens the game's own lists. The level goes out with the game's message 3; cars and bikers use its last two bytes, for
+which player names are cut to 17 bytes in the game. (The game keeps 20 bytes for a name and does not check.)
+Seen by the joiner at once, and used in the race: `net_race.py --ui --settings`.
 Private games: the relay keeps players with different codes apart (ROOM in `relay/PROTOCOL.md`), so they do not see each
 other's games or packets. This needs relay 0.2.0; with an older one the dialog says so. The default server is
 `DEFAULT_SERVER` in `hle/net_dialog.c`.
@@ -163,8 +167,14 @@ other's games or packets. This needs relay 0.2.0; with an older one the dialog s
 - Seen with two copies through the relay on one PC: lobby, chat lines, the same race at 53 to 60 fps, hits, falls, a bust.
   While both ride, the gap is the same on both screens (0.000 and 0.001).
 - The same with 80 to 110 ms of delay each way and 2 % loss.
-- After a fall the game sends the bike (record type 1) and the rider on foot (type 2) separately, and the gap on the
-  other screen counts to the bike. The two screens then show different gaps. The data arrives unchanged.
+- Falls did not show on the other screens up to v1.3.3: the rider stood still there, and the health of others did not
+  change. This is a mistake in the game: 0x450170 reads the records for a fall, for getting back on the bike and for
+  health with a pointer to the rider that it never sets, so what was left on the stack decided. `hle/net_fall.c` sets it,
+  sends these records twice more (60 and 210 ms later) because a lost one was never repeated, drops the copies, and
+  keeps a short punch or kick until it has been seen. Seen in both directions and with 10 % loss: thrown off, the
+  bike tumbling, back on the bike (`net_race.py --ui --watch`); swing, kick and backhand on the other screen, the rider
+  who is hit recoils and the damage is the same in both copies (`--watch --fight`). Falls of computer riders and of
+  the police, and more than two players, were not looked at. All players need the same version.
 - The same through a relay in Docker on a server on the internet, about 60 ms away: 60 fps, no lost connection.
 - The relay gone for 1.5 s: both copies rejoin with their old addresses and the race goes on. Gone for 5 s: the game gives
   up by itself ("Remote party disconnected"), one player races on, the other is back in the lobby.
@@ -179,6 +189,9 @@ other's games or packets. This needs relay 0.2.0; with an older one the dialog s
   --delay 40` shows it: without this one tick of 6.2 s and no answer, with it the join works at once.
   What made a read take 42 ms there was not measured. The likely cause is the log: a line took 1 to 2 ms here and every
   packet wrote one. The log is now written by a thread of its own while a network runs (`hle/net_log.c`).
+- The game asks a host for a place with a single datagram, so one lost packet was a failed join. `hle/wsock32.c` asks
+  again after 1.3 and 2.6 s without an answer, and a host drops the copies. `net_race.py --ui --lose-ask 1` and
+  `--delay 800` show both sides.
 - The log explains a failed join without a switch: the time of day on every line, the first 40 packets of each socket, every
   network tick that was slow, late, cut short or handed the lock over with the reason, and every 5 s the ticks, waits, frames,
   relay and the state of each player's connection. `grep "net tick\|net 5s"` shows it.

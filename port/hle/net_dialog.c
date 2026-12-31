@@ -549,7 +549,7 @@ static void draw_ready(const Dialog *d, void *saved)
         snprintf(who, sizeof who, "The others choose Join and pick \"%s\".", g_name);
     }
     snprintf(text, sizeof text,
-             "1. Press Host, then choose level, cars and character.\n"
+             "1. Press Host, then choose level, cars and character. \"Settings\" changes them later.\n"
              "2. %s\n"
              "3. When they are in, open the Bulletin Board and pick a race. It starts for everybody.",
              who);
@@ -1345,7 +1345,7 @@ int rr_net_join_dialog(uint32_t *result)
         rr_net_stop();
     }
     rr_wsock32_transport_changed();
-    snprintf(name, sizeof name, "%s", rr_net_name());
+    rr_netui_slice(rr_net_name(), 0, RR_GAME_NAME_MAX, name, sizeof name);
     HLE_PLACE(G_OWN_NAME, name, sizeof name);
     wr32(G_OWN_ADDR_KIND, 0);
     return 1;
@@ -1378,4 +1378,15 @@ void rr_net_hint(RrNetHint hint)
     } else if (hint == RR_HINT_NO_ANSWER && !host) {
         rr_video_banner("The host did not answer. Is the game still open? Try again", 10000);
     }
+}
+
+void rr_net_settings_hint(unsigned level, unsigned bikers, unsigned cars)
+{
+    char text[200];
+    if (scripted()) {
+        return;
+    }
+    snprintf(text, sizeof text, "%sLevel %u, %s, %s", g_mem[G_IS_HOST] ? "Everybody gets: " : "The host has set: ", level + 1u,
+             bikers ? "with other bikers" : "humans only", cars ? "with cars" : "no cars");
+    rr_video_banner(text, 10000);
 }

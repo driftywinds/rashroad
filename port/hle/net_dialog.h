@@ -15,6 +15,12 @@ int rr_net_join_dialog(uint32_t *result);
 /* net_dialog.c: says what to do next, over the game's own pages (weak in wsock32.c: nothing). */
 typedef enum { RR_HINT_HOSTING, RR_HINT_CONNECTED, RR_HINT_NO_ANSWER, RR_HINT_HOST_PICKS } RrNetHint;
 void rr_net_hint(RrNetHint hint);
+/* The host's settings, for the host and the others: level 0..4, bikers and cars 0 or 1. */
+void rr_net_settings_hint(unsigned level, unsigned bikers, unsigned cars);
+
+/* The game keeps a player's name in 20 bytes and does not check: a longer one runs over what follows. The last
+ * two bytes of its name message carry the host's settings (net_race.c). */
+#define RR_GAME_NAME_MAX 17
 
 /* One game somebody hosts: its last announcement (57 bytes, see net_filter.c) and when it came. */
 #define RR_NET_GAMES_MAX 64

@@ -43,6 +43,9 @@ One player hosts, the others join. In Mano-a-Mano:
 2. The others choose **Join** > **TCP/IP**, connect to the same place, pick the host's game and press **Join**.
 3. When everybody is in, the host opens the **Bulletin Board** and picks the race. It starts for everybody.
 
+While waiting, and between races, the host can change level, cars and other bikers with **Settings** in the lobby.
+All players should use the same version of the port.
+
 There are two ways to connect:
 - **Local network**: the game's own LAN play. All players must be on the same network.
 - **Online server**: over the internet through a relay server. The public server `rashrelay.drifty.win` is filled in;

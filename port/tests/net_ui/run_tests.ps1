@@ -45,6 +45,20 @@ if ($LASTEXITCODE -ne 0) { throw 'link failed: test_net_filter' }
 if ($LASTEXITCODE -ne 0) { throw "test_net_filter failed (exit $LASTEXITCODE)" }
 Write-Output '== test_net_filter OK =='
 
+# hle/net_fall.c: falls, health and keys of the other riders, with a stand-in for the game's reading function.
+$ffObj = Join-Path $build 'net_fall.o'
+& $cc @strict @inc '-c' (Join-Path $port 'hle\net_fall.c') '-o' $ffObj
+if ($LASTEXITCODE -ne 0) { throw 'compile failed: net_fall.c' }
+$tnObj = Join-Path $build 'test_net_fall.o'
+& $cc @strict @inc '-c' (Join-Path $dir 'test_net_fall.c') '-o' $tnObj
+if ($LASTEXITCODE -ne 0) { throw 'compile failed: test_net_fall.c' }
+$fexe = Join-Path $build 'test_net_fall.exe'
+& $cc '-o' $fexe $tnObj $ffObj
+if ($LASTEXITCODE -ne 0) { throw 'link failed: test_net_fall' }
+& $fexe
+if ($LASTEXITCODE -ne 0) { throw "test_net_fall failed (exit $LASTEXITCODE)" }
+Write-Output '== test_net_fall OK =='
+
 # fake_players.py --selftest: the message encoders match relay/tests/vectors.txt (the same vectors the
 # relay's own tests and test_sha256.c use), no relay needed.
 & $Python (Join-Path $dir 'fake_players.py') --selftest (Join-Path $root 'relay\tests\vectors.txt')
