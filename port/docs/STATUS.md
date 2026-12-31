@@ -43,7 +43,7 @@ earlier states; where they disagree, this file is current.
   (`android_app.c`) and the ending of the process with the activity exist only in the Android build. If the screen
   still stays black, `log.txt` in the app's files tells which of these ran.
 - Widescreen on a phone; its cost in frame rate; a whole race; Mano-a-Mano.
-- Export saves, on a phone.
+- Export saves and Export log, on a phone.
 - Controllers behind another device, and rumble (see Controllers), on a phone.
 - The sprite crash fix (see Sprite loader) and continuing the last save, on a phone.
 - On a phone: the on-screen keyboard, the system file chooser for Load Game and `SaveProvider`, the touch layout

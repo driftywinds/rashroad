@@ -34,7 +34,8 @@ Tap the small dash gauge; drag it to move it.
 - **Widescreen** (experimental): races show more of the roadside. Menus and clips keep their shape.
 - **Volume** for everything, music and game sounds.
 - **Touch controls**: move and resize every button.
-- **Export saves**: copies all saved games to `Download/Road Rash` (Android 10 or newer).
+- **Export saves and log**: copies all saved games, or the log for a problem report, to `Download/Road Rash`
+  (Android 10 or newer; older versions can share the log).
 
 ## Multiplayer
 Mano-a-Mano > **TCP/IP** asks how to connect:
@@ -87,7 +88,8 @@ each build installs over the one before.
 
 ## Reporting problems
 Say what you were doing, your device and its Android version. After a crash the app offers to share its log at the
-next start. Do not attach game files.
+next start. For anything else use Options > Export saves and log > **Export log** and attach `road-rash-log.txt`. It
+holds the last two runs, and your player name and server address if you played online. Do not attach game files.
 
 ## Third-party components
 Their licences are kept with them or in their source files:

@@ -3,6 +3,7 @@ package com.roadrash.port;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.provider.DocumentsContract;
 import android.util.Log;
@@ -14,10 +15,13 @@ import android.widget.Toast;
 
 import org.libsdl.app.SDLActivity;
 
+import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Road Rash port activity. It only supplies Android lifecycle, app-private paths and the
@@ -32,6 +36,8 @@ public class RoadRashActivity extends SDLActivity {
     private static final int REQUEST_SAVE = 0x5253;
     private static final String PREF_NO_VIDEOS = "no_videos";
     private static final int MAX_SHARED_LOG = 60_000;
+    private static final int MAX_EXPORTED_LOG = 4_000_000;
+    private static final String LOG_NAME = "road-rash-log.txt";
     private static volatile boolean sImportRunning = false;
     private static volatile boolean sGameStarted = false;
     private boolean mNativeReady = false;
@@ -77,15 +83,82 @@ public class RoadRashActivity extends SDLActivity {
         dialog()
             .setTitle(R.string.crash_title)
             .setMessage(R.string.crash_message)
-            .setPositiveButton(R.string.crash_share, (dialog, which) -> {
-                Intent send = new Intent(Intent.ACTION_SEND);
-                send.setType("text/plain");
-                send.putExtra(Intent.EXTRA_SUBJECT, "Road Rash log");
-                send.putExtra(Intent.EXTRA_TEXT, text);
-                startActivity(Intent.createChooser(send, getString(R.string.crash_share)));
-            })
+            .setPositiveButton(R.string.crash_share, (dialog, which) -> shareLog(deviceInfo() + text))
             .setNegativeButton(android.R.string.cancel, null)
             .show();
+    }
+
+    private void shareLog(String text) {
+        Intent send = new Intent(Intent.ACTION_SEND);
+        send.setType("text/plain");
+        send.putExtra(Intent.EXTRA_SUBJECT, "Road Rash log");
+        send.putExtra(Intent.EXTRA_TEXT, text);
+        startActivity(Intent.createChooser(send, getString(R.string.crash_share)));
+    }
+
+    /** What a problem report always needs: the app's version, the device and its Android version. */
+    private String deviceInfo() {
+        String version = "?";
+        try {
+            version = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (android.content.pm.PackageManager.NameNotFoundException e) {
+            Log.e(TAG, "own package not found", e);
+        }
+        return "Road Rash port " + version + ", " + Build.MANUFACTURER + " " + Build.MODEL
+            + ", Android " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")\n";
+    }
+
+    /** The app's own lines in the system log: Java errors, SDL and native crashes. Others are not readable. */
+    private static String systemLog(File scratch) {
+        Process p = null;
+        try {
+            // Into a file: logcat cannot block on a full pipe, and the wait below has an end.
+            p = new ProcessBuilder("logcat", "-d", "-v", "threadtime", "-t", "3000")
+                .redirectErrorStream(true).redirectOutput(scratch).start();
+            if (!p.waitFor(3, TimeUnit.SECONDS)) {
+                Log.w(TAG, "logcat took too long");
+            }
+            return readTail(scratch, MAX_EXPORTED_LOG);
+        } catch (IOException e) {
+            return "not available: " + e + "\n";
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return "interrupted\n";
+        } finally {
+            if (p != null) {
+                p.destroy();
+            }
+            if (!scratch.delete()) {
+                Log.w(TAG, "cannot delete " + scratch);
+            }
+        }
+    }
+
+    /** Called by android_app.c for the options panel, on the game's thread. Returns the line to show there. */
+    @SuppressWarnings("unused")
+    public String exportLog() {
+        try {
+            final String now = readTail(new File(getFilesDir(), "log.txt"), MAX_EXPORTED_LOG);
+            final String head = deviceInfo();
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                // No shared Download folder without a permission: hand over the end of the log instead.
+                final String tail = now.substring(Math.max(0, now.length() - MAX_SHARED_LOG));
+                runOnUiThread(() -> shareLog(head + tail));
+                return getString(R.string.log_share);
+            }
+            String text = head
+                + "\n===== this run =====\n" + now
+                + "\n===== the run before =====\n"
+                + readTail(new File(getFilesDir(), "log_previous.txt"), MAX_EXPORTED_LOG)
+                + "\n===== system log of the app =====\n" + systemLog(new File(getCacheDir(), "logcat.txt"));
+            try (InputStream in = new ByteArrayInputStream(text.getBytes(StandardCharsets.UTF_8))) {
+                SaveProvider.exportFile(getApplicationContext(), LOG_NAME, "text/plain", in);
+            }
+            return getString(R.string.log_done, LOG_NAME);
+        } catch (IOException | RuntimeException e) {
+            Log.e(TAG, "cannot export the log", e);
+            return getString(R.string.log_failed);
+        }
     }
 
     private static String readTail(File file, int max) {

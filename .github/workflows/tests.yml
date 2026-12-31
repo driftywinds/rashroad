@@ -1,4 +1,4 @@
-# Runs the kernel tests on Linux, whose system calls match Android's.
+# Runs the kernel and network tests on Linux, whose system calls match Android's, and compiles the app.
 name: Linux tests
 on:
   push:
@@ -13,3 +13,31 @@ jobs:
       - uses: actions/checkout@v7
       - run: bash port/tests/hle/run_k32_linux.sh
       - run: bash port/tests/net/run_linux.sh
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      SDL_VERSION: 3.4.22 # as in android-release.yml
+      SDL_SHA256: 60311d7eb782ba4db8dcf29c01c25e04071973a464a31dd96016dcdbe3ec9427
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install Android SDK packages
+        run: |
+          SM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SM" --licenses > /dev/null || true
+          "$SM" "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358" "cmake;4.1.2"
+      - name: Fetch SDL3 source
+        working-directory: port/android/third_party
+        run: |
+          curl -fsSL -o /tmp/sdl.tar.gz "https://github.com/libsdl-org/SDL/releases/download/release-$SDL_VERSION/SDL3-$SDL_VERSION.tar.gz"
+          echo "$SDL_SHA256  /tmp/sdl.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/sdl.tar.gz
+      - name: Compile the app (unsigned, not published)
+        working-directory: port/android
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleDebug

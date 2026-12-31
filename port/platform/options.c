@@ -11,7 +11,16 @@
 #include "style.h"
 
 typedef enum { KIND_TOGGLE, KIND_PAGE, KIND_SLIDER, KIND_EXPORT } Kind;
-enum { PAGE_MAIN, PAGE_VOLUME, PAGE_TOUCH };
+enum { PAGE_MAIN, PAGE_VOLUME, PAGE_TOUCH, PAGE_FILES };
+/* On a phone the player cannot get at the app's files, so there is a page to export them.
+ * -DRR_OPTIONS_PHONE=1 shows it in a PC build, to look at it. */
+#ifndef RR_OPTIONS_PHONE
+#ifdef __ANDROID__
+#define RR_OPTIONS_PHONE 1
+#else
+#define RR_OPTIONS_PHONE 0
+#endif
+#endif
 
 typedef struct {
     const char *key;   /* name in the settings file, NULL = nothing to store */
@@ -26,11 +35,13 @@ static Row g_rows[RR_OPT_COUNT] = {
     { "widescreen", "Widescreen", "Races show more of the roadside. Experimental.", PAGE_MAIN, KIND_TOGGLE, 0 },
     { NULL, "Volume", "Master, music and game sounds", PAGE_MAIN, KIND_PAGE, PAGE_VOLUME },
     { NULL, "Customise touch controls", "Move the race buttons and change their size", PAGE_MAIN, KIND_PAGE, PAGE_TOUCH },
-#ifdef __ANDROID__
-    { NULL, "Export saves", "Copy your saved games to the Download folder", PAGE_MAIN, KIND_EXPORT, 0 },
+    { NULL, "Export saves and log", "Copy them to the Download folder", PAGE_MAIN, KIND_PAGE, PAGE_FILES },
+#if RR_OPTIONS_PHONE
+    { NULL, "Export saves", "Copy your saved games to the Download folder", PAGE_FILES, KIND_EXPORT, 0 },
 #else
     { NULL, "Export saves", "Open the folder with your saved games", PAGE_MAIN, KIND_EXPORT, 0 },
 #endif
+    { NULL, "Export log", "For problem reports. Shows your player name and server address.", PAGE_FILES, KIND_EXPORT, 0 },
     { "volume_master", "Master", "", PAGE_VOLUME, KIND_SLIDER, 100 },
     { "volume_music", "Music", "", PAGE_VOLUME, KIND_SLIDER, 100 },
     { "volume_sounds", "Game sounds", "", PAGE_VOLUME, KIND_SLIDER, 100 },
@@ -75,6 +86,7 @@ static Uint64 g_banner_end;    /* 0 = until it is taken away */
 
 static int g_sel;              /* the row with the arrow: the one used last */
 static char g_exported[96];    /* what came of the export, instead of the row's hint */
+static int g_exported_row;
 
 /* ---- settings file ---- */
 static void apply_volume(void)
@@ -247,7 +259,7 @@ static float unit(void)
 
 static int row_shown(int i, int page)
 {
-    return g_rows[i].page == page && (i != RR_OPT_TOUCH || g_touch);
+    return g_rows[i].page == page && (i != RR_OPT_TOUCH || g_touch) && (i != RR_OPT_FILES || RR_OPTIONS_PHONE);
 }
 
 /* Which place row i has on its page; for RR_OPT_COUNT, how many rows the open page has. */
@@ -455,9 +467,19 @@ static void export_saves(void)
 #endif
 }
 
+static void export_log(void)
+{
+#ifdef __ANDROID__
+    rr_android_export_log(g_exported, sizeof g_exported);
+#else
+    snprintf(g_exported, sizeof g_exported, "Only on Android"); /* the row is not shown elsewhere */
+#endif
+}
+
 static void open_page(int page)
 {
     int i;
+    g_exported[0] = 0;
     g_page = page;
     for (i = 0; i < RR_OPT_COUNT && !row_shown(i, page); i++) {
     }
@@ -491,7 +513,6 @@ int rr_options_is_open(void)
 void rr_options_close(void)
 {
     g_open = 0;
-    g_exported[0] = 0;
     open_page(PAGE_MAIN);
     g_held = 0;
     g_dirty = 1;
@@ -620,7 +641,12 @@ int rr_options_pointer(RrTouchKind kind, uint64_t id, float x, float y)
                     rr_touch_edit_begin();
                 }
             } else if (g_held_hit >= 0 && g_rows[g_held_hit].kind == KIND_EXPORT) {
-                export_saves();
+                g_exported_row = g_held_hit;
+                if (g_held_hit == RR_OPT_LOG) {
+                    export_log();
+                } else {
+                    export_saves();
+                }
             } else if (g_held_hit >= 0) {
                 g_rows[g_held_hit].value = !g_rows[g_held_hit].value;
                 save();
@@ -726,7 +752,7 @@ static void draw_row(SDL_Renderer *r, int i)
     Box b = row_box(i);
     int sel = g_sel == i;
     const SDL_FColor col = sel ? rr_yellow : rr_mint;
-    const char *hint = row->kind == KIND_EXPORT && g_exported[0] ? g_exported : row->hint;
+    const char *hint = g_exported_row == i && g_exported[0] ? g_exported : row->hint;
     char value[8] = "";
     rr_style_rect(r, b, rgba(0, 0, 0, g_held && g_held_hit == i ? 0.62f : 0.38f));
     if (sel) {
@@ -813,7 +839,7 @@ void rr_options_banner(const char *text, int ms)
 
 static void draw_panel(SDL_Renderer *r)
 {
-    const char *title = g_page == PAGE_VOLUME ? "Volume" : "Options";
+    const char *title = g_page == PAGE_VOLUME ? "Volume" : g_page == PAGE_FILES ? "Export" : "Options";
     float u = unit();
     Box p = panel_box();
     Box head = { 0.0f, p.y + 9.0f * u, 0.0f, 13.0f * u };

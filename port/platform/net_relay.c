@@ -380,6 +380,9 @@ int rr_relay_dec_gone(const uint8_t *m, size_t n, const uint8_t S[8])
 /* ---- helpers (mutex held) ---- */
 static void set_message(const char *msg)
 {
+    if (strcmp(g.message, msg) != 0) {
+        fprintf(stderr, "[net] relay: %s\n", msg);
+    }
     snprintf(g.message, sizeof g.message, "%s", msg);
 }
 
@@ -550,6 +553,7 @@ static void on_welcome(const uint8_t *m, int len)
     g.online = online;
     g.phase = PH_WELCOME;
     g.state = ST_CONNECTED;
+    fprintf(stderr, "[net] relay: %s, %d online\n", g.ever_connected ? "connected again" : "connected", (int)online);
     g.ever_connected = 1;
     g.perm_fail = 0;
     g.message[0] = 0;

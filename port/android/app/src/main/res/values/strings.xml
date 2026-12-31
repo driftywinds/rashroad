@@ -10,7 +10,7 @@
     <string name="videos_skip">Play without videos</string>
     <string name="import_quit">Quit</string>
     <string name="crash_title">The game stopped last time</string>
-    <string name="crash_message">You can share the log so the problem can be fixed. It holds technical messages from the game, no personal data.</string>
+    <string name="crash_message">You can share the log so the problem can be fixed. It holds technical messages from the game and, after multiplayer, your player name and the server\'s address.</string>
     <string name="crash_share">Share log</string>
     <string name="import_failed">Import failed: %1$s</string>
     <string name="import_running_videos">Copying the game files and video clips (up to 480 MB). The game starts by itself when this is done.</string>
@@ -21,4 +21,7 @@
     <string name="export_done">Copied to Download / Road Rash: %1$d saved games</string>
     <string name="export_none">There are no saved games yet</string>
     <string name="export_failed">The saved games could not be copied</string>
+    <string name="log_done">Copied to Download / Road Rash: %1$s</string>
+    <string name="log_share">Choose where to send the log</string>
+    <string name="log_failed">The log could not be copied</string>
 </resources>

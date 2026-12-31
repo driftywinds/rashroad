@@ -34,12 +34,12 @@ fi
 if [ -x "$RELAY" ]; then
   build_run test_relay $PLAT -- "$(cd ../relay && pwd)/target/release/roadrash-relay"
   build_run test_relay_net $PLAT -- "$(cd ../relay && pwd)/target/release/roadrash-relay"
-  build_run test_wsock32_relay $PLAT tests/audio/support.c runtime/mem.c runtime/dispatch.c hle/wsock32.c -- "$(cd ../relay && pwd)/target/release/roadrash-relay"
+  build_run test_wsock32_relay $PLAT tests/audio/support.c runtime/mem.c runtime/dispatch.c hle/wsock32.c hle/net_filter.c -- "$(cd ../relay && pwd)/target/release/roadrash-relay"
 else
   echo "== RELAY SKIPPED: no relay/target/release/roadrash-relay (cargo missing or build failed) =="
   tail -6 tests/net/out/relay_build.log 2>/dev/null
 fi
 
 # wsock32 through dispatch (guest structs byte-exact); support.c + runtime core are host-only test harness.
-build_run test_wsock32 ${PLAT} tests/audio/support.c runtime/mem.c runtime/dispatch.c hle/wsock32.c
+build_run test_wsock32 ${PLAT} tests/audio/support.c runtime/mem.c runtime/dispatch.c hle/wsock32.c hle/net_filter.c
 exit $failed

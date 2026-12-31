@@ -188,13 +188,14 @@ public class SaveProvider extends DocumentsProvider {
         }
         for (Map.Entry<String, File> e : files.entrySet()) {
             try (InputStream in = new FileInputStream(e.getValue())) {
-                exportFile(context, e.getKey(), in);
+                exportFile(context, e.getKey(), MIME, in);
             }
         }
         return files.size();
     }
 
-    private static void exportFile(Context context, String name, InputStream in) throws IOException {
+    /** Copies one file to Download/Road Rash. Needs Android 10. */
+    static void exportFile(Context context, String name, String mime, InputStream in) throws IOException {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
             throw new IOException("needs Android 10");
         }
@@ -213,7 +214,7 @@ public class SaveProvider extends DocumentsProvider {
         if (target == null) {
             ContentValues values = new ContentValues();
             values.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
-            values.put(MediaStore.MediaColumns.MIME_TYPE, MIME);
+            values.put(MediaStore.MediaColumns.MIME_TYPE, mime);
             values.put(MediaStore.MediaColumns.RELATIVE_PATH, folder);
             target = resolver.insert(downloads, values);
         }

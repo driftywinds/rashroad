@@ -257,19 +257,19 @@ int rr_android_pick_save(char *name, size_t cap)
 }
 
 /* options.c, on the game's thread. The files are tiny, so the activity copies them while we wait. */
-void rr_android_export_saves(char *message, size_t cap)
+static void export_with(const char *java_method, char *message, size_t cap)
 {
     JNIEnv *env = (JNIEnv *)SDL_GetAndroidJNIEnv();
     jobject activity = (jobject)SDL_GetAndroidActivity();
     jclass cls;
     jmethodID method;
     jstring text = NULL;
-    snprintf(message, cap, "The saved games could not be copied");
+    snprintf(message, cap, "This could not be copied");
     if (!env || !activity) {
         return;
     }
     cls = (*env)->GetObjectClass(env, activity);
-    method = (*env)->GetMethodID(env, cls, "exportSaves", "()Ljava/lang/String;");
+    method = (*env)->GetMethodID(env, cls, java_method, "()Ljava/lang/String;");
     if (method) {
         text = (jstring)(*env)->CallObjectMethod(env, activity, method);
     }
@@ -288,6 +288,16 @@ void rr_android_export_saves(char *message, size_t cap)
     }
     (*env)->DeleteLocalRef(env, cls);
     (*env)->DeleteLocalRef(env, activity);
+}
+
+void rr_android_export_saves(char *message, size_t cap)
+{
+    export_with("exportSaves", message, cap);
+}
+
+void rr_android_export_log(char *message, size_t cap)
+{
+    export_with("exportLog", message, cap);
 }
 
 /* ---- the Wi-Fi multicast lock for a LAN session (platform/net.c calls this on Android) ---------- */

@@ -437,7 +437,7 @@ int main(int argc, char **argv)
     server_text(server, sizeof server, port);
     snprintf(bind, sizeof bind, "127.0.0.1:%u", (unsigned)port);
     snprintf(ipfile, sizeof ipfile, "%srr_net_test_%08x.txt",
-             getenv("TEMP") ? getenv("TEMP") : (getenv("TMP") ? getenv("TMP") : "/tmp"), (unsigned)port);
+             getenv("TEMP") ? getenv("TEMP") : (getenv("TMP") ? getenv("TMP") : "/tmp/"), (unsigned)port);
     remove(ipfile);
 
     /* 1. relay with a password */
