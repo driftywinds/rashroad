@@ -51,6 +51,7 @@ void rr_video_sides(const uint8_t *pixels, int pitch, int w, int h, int margin, 
 int rr_video_refresh(void);
 void rr_video_close(void);
 int rr_video_width(void);
+unsigned long long rr_video_frames_shown(void); /* since the start, for the log */
 int rr_video_height(void);
 int rr_video_offscreen_only(void);
 int rr_video_window_open(void);

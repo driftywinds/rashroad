@@ -148,6 +148,15 @@ static void sleep_ms(int ms)
 }
 #endif
 
+/* How long the game's threads have waited for the relay thread so far, for the log (hle/net_log.c). */
+_Atomic uint64_t g_relay_wait_ns;
+static void game_lock(void)
+{
+    uint64_t begun = rr_net_mono_ns();
+    lock();
+    g_relay_wait_ns += rr_net_mono_ns() - begun;
+}
+
 /* The relay timers use a clock the tests can shift; the 30 s silence check uses real time. */
 static uint64_t rnow(void)
 {
@@ -1245,7 +1254,7 @@ int rr_relay_send(int fd, const void *data, int len, uint32_t dip, uint16_t dpor
     if (!data || len <= 0 || len > R_MAXPAY) {
         return RR_WSAEMSGSIZE;
     }
-    lock();
+    game_lock();
     if (!g.active || !g_sock[fd].used || !g_sock[fd].valid) {
         unlock();
         return RR_WSAENOTSOCK;
@@ -1307,7 +1316,7 @@ int rr_relay_send(int fd, const void *data, int len, uint32_t dip, uint16_t dpor
 int rr_relay_pending(int fd)
 {
     int n = 0;
-    lock();
+    game_lock();
     if (g_sock[fd].used && g_sock[fd].qlen) {
         n = g_sock[fd].qlenb[g_sock[fd].tail];
     }
@@ -1320,7 +1329,7 @@ int rr_relay_recv(int fd, void *buf, int cap, uint32_t *ip, uint16_t *port)
     VSocket *s;
     int len, ret;
     uint32_t h;
-    lock();
+    game_lock();
     s = &g_sock[fd];
     if (!s->used || !s->qlen) {
         unlock();
@@ -1348,6 +1357,25 @@ int rr_relay_recv(int fd, void *buf, int cap, uint32_t *ip, uint16_t *port)
 }
 
 /* ---- status and player list ---- */
+/* One line about the connection, for the log. */
+void rr_relay_describe(char *out, size_t size)
+{
+    static const char *const names[] = {"off", "connecting", "connected", "failed"};
+    unsigned waiting = 0;
+    int i;
+    lock();
+    for (i = 0; i < R_NSOCKS; i++) {
+        waiting += g_sock[i].qlen;
+    }
+    snprintf(out, size, "relay %s as 10.77.%u.%u, %u online, ping %d ms, heard %u ms ago, sent %d, joins %d, lost %d,"
+             " waiting packets %u, dropped full %d bad %d foreign %d", names[g.state & 3],
+             (unsigned)((g.own_ip >> 8) & 255), (unsigned)(g.own_ip & 255), (unsigned)g.online,
+             g.ping_seen ? g.pong_rtt_ms : -1, (unsigned)(real_ms() - g.last_rx_ms), rr_relay_test_sent,
+             rr_relay_test_welcomes, rr_relay_test_gone, waiting, rr_relay_test_qdropped, rr_relay_test_dropped,
+             rr_relay_test_foreign);
+    unlock();
+}
+
 void rr_relay_status(RrNetStatus *out)
 {
     lock();

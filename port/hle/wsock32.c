@@ -3,12 +3,14 @@
  * little-endian as in Winsock 1.1 (sockaddr_in 16 bytes, WSADATA 400, hostent 16 + guest arrays;
  * Winsock 1.1's h_addrtype/h_length are SHORT, unlike Winsock 2's INT).
  * WSAGetLastError is per guest (host) thread. DNS lookups release the guest lock. Every call
- * before a successful WSAStartup gives 10093. Packets are logged only with RR_LOG_NET=1; starts,
- * stops, socket, bind, connect and the first send/receive of a socket are always logged. */
+ * before a successful WSAStartup gives 10093. All packets are logged only with RR_LOG_NET=1; starts,
+ * stops, socket, bind, connect and the first packets of a socket are always logged. */
 #include "hle.h"
 #include "api.h"
 #include "net_dialog.h"
 #include "net_filter.h"
+#include "net_log.h"
+#include "../runtime/dispatch.h"
 #include "../platform/net.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -32,6 +34,7 @@
 #define INVALID_SOCKET 0xffffffffu
 #define WSA_HANDLES 64 /* the relay transport's virtual socket limit; the game uses 8 */
 #define MAX_PACKET 65507
+#define LOG_FIRST 40 /* packets of each socket and direction that are always logged */
 #define FIONBIO 0x8004667Eu
 #define FIONREAD 0x4004667Fu
 #define SO_BROADCAST 0x0020u
@@ -69,6 +72,27 @@ static WSock g_socks[WSA_HANDLES];
 
 static int wsa_ready(void);
 static uint32_t wsa_set(uint32_t e);
+
+__attribute__((weak)) void rr_net_log_packet(int sent, int sock, int len)
+{
+    (void)sent, (void)sock, (void)len;
+}
+
+__attribute__((weak)) void rr_net_log_start(void) {}
+
+/* The game's network tick reads packets until none is left and answers after that. When a read takes as long
+ * as the next packet needs to arrive, it never answers: a host then hears a joiner for as long as it calls and
+ * the joiner never hears the host. So a tick that has read something and has run for 10 ms is told that nothing
+ * is left; the rest waits for the next tick, 33 ms later. */
+#define TICK_READ_NS 10000000ull
+static unsigned g_read_tick; /* the timer callback that read a packet last */
+
+static int tick_read_enough(void)
+{
+    unsigned serial;
+    uint64_t age = rr_lock_timer_age(&serial);
+    return age >= TICK_READ_NS && serial == g_read_tick;
+}
 
 /* One log line per filter rule (the drop itself is silent to the game, as if the datagram never came). */
 static const char *g_filter_seen[8];
@@ -131,7 +155,12 @@ static void log_hex(const char *what, int i, const uint8_t *p, int len)
 {
     char hex[3 * 80 + 4];
     int k, used = 0, n = len < 80 ? len : 80;
-    if (!g_log_packets) {
+    int *count = what[0] == 's' ? &g_socks[i].sent : &g_socks[i].recvd;
+    rr_net_log_packet(what[0] == 's', i, len);
+    if (*count <= LOG_FIRST) {
+        ++*count;
+    }
+    if (!g_log_packets && *count > LOG_FIRST) {
         return;
     }
     for (k = 0; k < n; k++) {
@@ -259,6 +288,7 @@ void rr_wsock32_transport_changed(void)
     if (!nm || !nm[0]) {
         nm = "RoadRash";
     }
+    rr_net_log_start();
     set_player_name(nm);
     snprintf(g_host_name, sizeof g_host_name, "%s", nm);
     g_log_packets = lg && strcmp(lg, "1") == 0;
@@ -653,6 +683,10 @@ void hle_wsock32_ioctlsocket(Cpu *c)
             r = g_socks[i].rx_len;
         }
         if (r < 0) { err_wsa(r); hle_ret(c, (uint32_t)SOCKET_ERROR, 3); return; }
+        if (r > 0 && tick_read_enough()) {
+            rr_lock_timer_cut(); /* the packet stays in rxbuf */
+            r = 0;
+        }
         p32(argp, (uint32_t)r);
         g_wsa_error = 0;
         hle_ret(c, 0, 3);
@@ -836,6 +870,19 @@ static int do_recv(Cpu *c, int want_src)
     }
     if (g_socks[i].connected && !g_socks[i].recvd) {
         rr_net_hint(RR_HINT_CONNECTED);
+    }
+    if (rr_lock_timer_age(&g_read_tick)) {
+        /* RR_SLOW_READ_MS=<ms>: test aid, every read of a network tick takes that long */
+        static int slow_ms = -1;
+        if (slow_ms < 0) {
+            const char *env = getenv("RR_SLOW_READ_MS");
+            slow_ms = env ? atoi(env) : 0;
+        }
+        if (slow_ms > 0) {
+            uint64_t until = hle_mono_ns() + (uint64_t)slow_ms * 1000000ull;
+            while (hle_mono_ns() < until) {
+            }
+        }
     }
     log_first(&g_socks[i].recvd, "recv", i, r, ip, port);
     log_hex("recv", i, g_socks[i].rxbuf, r);

@@ -3,6 +3,7 @@
 #include "hle.h"
 #include "api.h"
 #include "winmm_timer.h"
+#include "net_log.h"
 #include "../platform/thread.h"
 #include "../runtime/dispatch.h"
 #include <string.h>
@@ -180,11 +181,17 @@ static Cpu *timer_new_callback_cpu(void)
     return cpu;
 }
 
+__attribute__((weak)) void rr_net_log_timer(uint32_t callback, uint64_t wait_ns, uint64_t run_ns)
+{
+    (void)callback, (void)wait_ns, (void)run_ns;
+}
+
 static int timer_thread_main(void *arg)
 {
     Cpu *cpu;
     RrTimer job;
     uint32_t args[5];
+    uint64_t queued, begun;
     (void)arg;
     cpu = timer_new_callback_cpu();
     g_cpu = cpu;
@@ -226,7 +233,9 @@ static int timer_thread_main(void *arg)
         args[2] = job.user;
         args[3] = 0;
         args[4] = 0;
+        queued = rr_platform_mono_ns();
         rr_lock();
+        begun = rr_platform_mono_ns();
         /* The game may have killed the timer and freed what the callback uses while we waited. */
         rr_mutex_lock(g_mutex);
         have = g_due_id == job.id;
@@ -236,6 +245,7 @@ static int timer_thread_main(void *arg)
             rr_lock_timer(1);
             hle_callback(cpu, job.callback, 5, args);
             rr_lock_timer(0);
+            rr_net_log_timer(job.callback, begun - queued, rr_platform_mono_ns() - begun);
         }
         rr_unlock();
     }

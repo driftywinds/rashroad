@@ -889,6 +889,15 @@ static int make_renderer(void)
         v_renderer = SDL_CreateRenderer(v_window, NULL);
         if (!v_renderer) {
             fprintf(stderr, "SDL3 create renderer failed: %s\n", SDL_GetError());
+        } else {
+            const SDL_DisplayMode *mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(v_window));
+            int vsync = 0;
+            SDL_GetRenderVSync(v_renderer, &vsync);
+            fprintf(stderr, "[rr-video] renderer %s, vsync %d, display %dx%d %.1f Hz, video %s, audio %s, %s, %d processors\n",
+                    SDL_GetRendererName(v_renderer), vsync, mode ? mode->w : 0, mode ? mode->h : 0,
+                    mode ? (double)mode->refresh_rate : 0.0, SDL_GetCurrentVideoDriver(),
+                    SDL_GetCurrentAudioDriver() ? SDL_GetCurrentAudioDriver() : "none", SDL_GetPlatform(),
+                    SDL_GetNumLogicalCPUCores());
         }
     }
     return v_renderer != NULL;
@@ -1173,7 +1182,9 @@ static int sdl_create_window(void)
             w = v_w;
             h = v_h;
         }
-        v_window = SDL_CreateWindow(v_title, w, h, SDL_WINDOW_RESIZABLE);
+        v_window = SDL_CreateWindow(v_title, w, h, SDL_WINDOW_RESIZABLE |
+                                    /* test aid: the real renderer and event queue, never on the screen */
+                                    (getenv("RR_WINDOW_HIDDEN") ? SDL_WINDOW_HIDDEN | SDL_WINDOW_NOT_FOCUSABLE : 0));
     }
 #endif
     if (!v_window) {
@@ -1419,6 +1430,20 @@ int rr_video_present(const uint8_t *pixels, int w, int h, int pitch, int fmt)
         }
     }
     rr_dbg_note_present();
+#ifndef RR_HLE_NO_SDL
+    {
+        /* RR_FAKE_HZ=<n>: test aid, showing a picture waits for a display of n Hz that is not there */
+        static int hz = -1;
+        if (hz < 0) {
+            const char *env = getenv("RR_FAKE_HZ");
+            hz = env ? atoi(env) : 0;
+        }
+        if (hz > 0) {
+            Uint64 frame = 1000000000ull / (Uint64)hz;
+            SDL_DelayPrecise(frame - SDL_GetTicksNS() % frame);
+        }
+    }
+#endif
     if (!v_headless) {
 #ifndef RR_HLE_NO_SDL
         rr_video_refresh();
@@ -1448,6 +1473,15 @@ int rr_video_present(const uint8_t *pixels, int w, int h, int pitch, int fmt)
     }
 #endif
     return 1;
+}
+
+unsigned long long rr_video_frames_shown(void)
+{
+#ifndef RR_HLE_NO_SDL
+    return v_stat_frames;
+#else
+    return 0;
+#endif
 }
 
 int rr_video_width(void)

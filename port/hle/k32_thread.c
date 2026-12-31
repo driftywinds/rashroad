@@ -237,10 +237,15 @@ void hle_kernel32_CreateThread(Cpu *c)
     hle_ret(c, handle, 6);
 }
 
+__attribute__((weak)) void rr_net_log_flush(void)
+{
+}
+
 /* Ends the program. On Android exit() tears down the C++ libraries of the system while its audio and window
  * threads still use them ("pthread_mutex_lock called on a destroyed mutex"), which counts as a crash. */
 static _Noreturn void leave(int code)
 {
+    rr_net_log_flush();
     fflush(stdout);
     fflush(stderr);
 #ifdef __ANDROID__

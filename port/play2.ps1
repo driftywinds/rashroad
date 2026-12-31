@@ -10,8 +10,7 @@ $root = (Resolve-Path $GameDir).Path
 $logs = Join-Path $PSScriptRoot 'recomp\logs'; New-Item -ItemType Directory -Force $logs | Out-Null
 $env:Path = (Join-Path $PSScriptRoot 'third_party\SDL3-3.4.22\SDL3-3.4.22\lib\x64') + ';' + $env:Path
 $env:ROADRASH_ROOT = $root
-Remove-Item Env:RR_VIDEO_HEADLESS, Env:RR_INPUT_SCRIPT, Env:RR_NET, Env:RR_NET_NAME -ErrorAction SilentlyContinue
-$env:RR_LOG_NET = '1'
+Remove-Item Env:RR_VIDEO_HEADLESS, Env:RR_INPUT_SCRIPT, Env:RR_NET, Env:RR_NET_NAME, Env:RR_LOG_NET -ErrorAction SilentlyContinue
 $relay = $null
 $oldPrefs = $env:ROADRASH_PREFS
 try {

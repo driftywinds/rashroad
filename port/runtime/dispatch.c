@@ -83,6 +83,8 @@ void rr_lock_init(void)
 static atomic_int g_lock_waiting;
 static atomic_uint g_lock_taken;
 static uint64_t g_slice_start; /* written by the lock holder */
+static _Atomic uint32_t g_last_call; /* the import stub the lock holder called last, for the log */
+static RR_THREAD_LOCAL uint32_t t_queued_behind;
 /* Debug console (platform/debug_console.c): who holds the guest lock and since when. Diagnostics only. */
 static _Atomic uint64_t g_owner_tid, g_owner_since_ns;
 static uint64_t lock_clock_ns(void);
@@ -151,6 +153,7 @@ static uint64_t lock_clock_ns(void)
 static void lock_platform_enter(int outer)
 {
     if (outer) {
+        t_queued_behind = atomic_load(&g_owner_tid) ? atomic_load_explicit(&g_last_call, memory_order_relaxed) : 0;
         atomic_fetch_add(&g_lock_waiting, 1);
     }
 #ifdef _WIN32
@@ -261,10 +264,35 @@ int (*g_rr_keep_lock)(Cpu *c);
  * takes longer than the packets are apart, it never got to its end, and a host never answered. */
 #define TIMER_KEEP_NS 50000000ull
 static RR_THREAD_LOCAL int t_in_timer;
+static RR_THREAD_LOCAL uint64_t t_timer_start;
+static RR_THREAD_LOCAL unsigned t_timer_serial;
+static RR_THREAD_LOCAL RrLockStats t_stats;
 
 void rr_lock_timer(int on)
 {
     t_in_timer = on;
+    if (on) {
+        memset(&t_stats, 0, sizeof t_stats);
+        t_stats.owner_call = t_queued_behind;
+        t_timer_start = lock_clock_ns();
+        t_timer_serial++;
+    }
+}
+
+uint64_t rr_lock_timer_age(unsigned *serial)
+{
+    *serial = t_timer_serial;
+    return t_in_timer ? lock_clock_ns() - t_timer_start : 0;
+}
+
+void rr_lock_timer_cut(void)
+{
+    t_stats.cut = 1;
+}
+
+void rr_lock_timer_stats(RrLockStats *out)
+{
+    *out = t_stats;
 }
 
 static void lock_yield(Cpu *c)
@@ -306,6 +334,10 @@ static void lock_yield(Cpu *c)
     atomic_store(&g_owner_since_ns, lock_clock_ns());
     atomic_store(&g_owner_tid, owner_tid());
     t_lock_depth = depth;
+    if (t_in_timer) {
+        t_stats.handovers++;
+        t_stats.handover_ns += lock_clock_ns() - start;
+    }
 }
 
 /* ------------------------------------------------------------ crash diagnostics */
@@ -692,9 +724,21 @@ void dispatch(Cpu *c, uint32_t addr)
     }
     ndisp++;
     c->eip = addr;
-    fn(c);
     if (addr >= 0xf0000000u) {
+        uint64_t start = t_in_timer ? lock_clock_ns() : 0;
+        atomic_store_explicit(&g_last_call, addr, memory_order_relaxed);
+        fn(c);
+        if (start) {
+            uint64_t took = lock_clock_ns() - start;
+            t_stats.calls++;
+            if (took > t_stats.slowest_ns) {
+                t_stats.slowest_ns = took;
+                t_stats.slowest_call = addr;
+            }
+        }
         lock_yield(c);
+    } else {
+        fn(c);
     }
 }
 

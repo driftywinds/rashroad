@@ -33,6 +33,17 @@ extern void (*g_rr_call_hook)(uint32_t target);
 /* Asked before the guest lock is handed to a waiting thread; non-zero = not now. */
 extern int (*g_rr_keep_lock)(Cpu *c);
 void rr_lock_timer(int on); /* this thread runs a timer callback: no handover */
+/* How long the timer callback of this thread has run, in ns; 0 outside one. serial: a number of its own. */
+uint64_t rr_lock_timer_age(unsigned *serial);
+void rr_lock_timer_cut(void); /* the callback was told that no more packets are waiting */
+/* What happened in the last timer callback of this thread, for the log. */
+typedef struct {
+    unsigned calls, handovers;
+    int cut;
+    uint32_t slowest_call, owner_call; /* import stub addresses; owner: the lock's holder when we queued for it */
+    uint64_t slowest_ns, handover_ns;
+} RrLockStats;
+void rr_lock_timer_stats(RrLockStats *out);
 /* Optional diagnostic point emitted by the translator for RR_WATCH_ADDRS. */
 void rr_watch_hit(uint32_t addr);
 /* Debug builds verify the binding call/return contract after every translated CALL. */

@@ -1,4 +1,4 @@
-# Status (2026-12-31, v1.3.1)
+# Status (2026-12-31, v1.3.2)
 
 "Checked" means seen in a scripted run or a test on Windows x64. Older notes in `docs/hle/` describe
 earlier states; where they disagree, this file is current.
@@ -51,7 +51,7 @@ earlier states; where they disagree, this file is current.
 - Clips on a phone, including "Add the video clips?" for game files imported earlier; skipping with a gamepad.
 - Buying a bike.
 - Multiplayer: two PCs on a real LAN, more than two players, a race to the finish and a
-  second race. On Android: joining since the fix in v1.3.1, and the Paste button.
+  second race. On Android: joining since the fix in v1.3.2, and the Paste button.
 - Android: the end of the program since v1.3.1 (`leave` in `hle/k32_thread.c`). Before, each end could count as a crash.
 - The gamepad and touch paths of the port's own dialogs.
 
@@ -165,11 +165,20 @@ Hints over the lobby say what to do next, or that a host did not answer.
 - v1.3.0 often could not join a host with a real window. The game's network tick is a multimedia timer callback that
   reads packets until none is left; `lock_yield` handed the guest lock to the main thread between its calls, and when
   that kept it longer than the packets are apart, the tick never ended and the host never answered. Timer callbacks
-  now keep the lock. `net_race.py --pump 40` with `RR_YIELD_STRESS=1` shows it on the old code. Why the main thread was
-  that slow in the reported case was not measured.
+  now keep the lock (v1.3.1). `net_race.py --pump 40` with `RR_YIELD_STRESS=1` shows it on the old code.
+- v1.3.1 still could not be joined in one reported session: the first tick read all 150 packets the joiner sent in 5 s, one
+  every 42 ms, and answered when the joiner had given up; the host then lists a player who is gone. Any read that takes
+  longer than the packets are apart does this. Since v1.3.2 a tick that has read something and has run for 10 ms is told that
+  nothing is left (`tick_read_enough` in `hle/wsock32.c`), so it always ends. `net_race.py --ui --sound --slow-read 42
+  --delay 40` shows it: without this one tick of 6.2 s and no answer, with it the join works at once.
+  What made a read take 42 ms there was not measured. The likely cause is the log: a line took 1 to 2 ms here and every
+  packet wrote one. The log is now written by a thread of its own while a network runs (`hle/net_log.c`).
+- The log explains a failed join without a switch: the time of day on every line, the first 40 packets of each socket, every
+  network tick that was slow, late, cut short or handed the lock over with the reason, and every 5 s the ticks, waits, frames,
+  relay and the state of each player's connection. `grep "net tick\|net 5s"` shows it.
 - `tools/net_race.py` repeats these runs without a window, with `--ui` through the dialogs. `play2.ps1` starts a relay and two windows to play in.
 - `RR_NET=lan` or `RR_NET=relay:<host>:<port>,<password>` with `RR_NET_NAME=<name>` skips the dialog; `RR_LOG_NET=1` logs
-  the datagrams. `RR_DEBUG_PORT=<port>` opens a debug console on 127.0.0.1 (`help` lists its commands).
+  all datagrams. `RR_DEBUG_PORT=<port>` opens a debug console on 127.0.0.1 (`help` lists its commands).
 
 ## Scripted runs
 `tools/driver/shot.sh <name> <seconds> <interval-ms> <cols> <rows>` runs `tools/driver/<name>.txt`

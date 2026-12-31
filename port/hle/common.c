@@ -1,6 +1,11 @@
 /* HLE shared portable host services: logging, errors, clock, blocking helpers,
  * handle table, guest allocator hook, path mapping and UTF codecs. No Win32 in
  * this file; clocks/files/threads go through platform/os.h. */
+#ifndef _WIN32
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE /* localtime_r, clock_gettime */
+#endif
+#endif
 #include "hle.h"
 #include "api.h"
 #include "k32_internal.h"
@@ -10,18 +15,41 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdarg.h>
+#include <time.h>
 #include "../platform/debug_console.h"
 
 /* ------------------------------------------------------------------ logging */
+_Atomic uint64_t g_hle_log_ns; /* time spent writing the log so far, for hle/net_log.c */
+/* Takes a finished line instead of the file, 0 = did not. Set while a network runs (hle/net_log.c). */
+int (*g_hle_log_sink)(const char *text);
 void hle_log(const char *fmt, ...)
 {
+    char text[1100];
     char line[1024];
     va_list ap;
+    uint64_t begun = os_mono_ns();
     va_start(ap, fmt);
     vsnprintf(line, sizeof line, fmt, ap);
     va_end(ap);
-    fprintf(stderr, "[hle] %s\n", line);
-    fflush(stderr);
+    {
+        /* the time of day, so that the logs of two players can be laid side by side */
+        struct timespec now;
+        struct tm t;
+#ifdef _WIN32
+        timespec_get(&now, TIME_UTC);
+        localtime_s(&t, &now.tv_sec);
+#else
+        clock_gettime(CLOCK_REALTIME, &now);
+        localtime_r(&now.tv_sec, &t);
+#endif
+        snprintf(text, sizeof text, "%02d:%02d:%02d.%03d [hle] %s\n", t.tm_hour, t.tm_min, t.tm_sec,
+                (int)(now.tv_nsec / 1000000), line);
+    }
+    if (!g_hle_log_sink || !g_hle_log_sink(text)) {
+        fputs(text, stderr);
+        fflush(stderr);
+    }
+    g_hle_log_ns += os_mono_ns() - begun;
     rr_dbg_note_log(line);
 }
 

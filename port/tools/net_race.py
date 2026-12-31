@@ -3,6 +3,11 @@
   py tools/net_race.py <name> [--delay ms] [--jitter ms] [--loss percent] [--host-quit s] [--join-quit s]
                        [--limit s] [--relay-down s --relay-up s] [--tag build-tag]
                        [--ui]  (through the multiplayer dialogs; without it RR_NET skips them)
+                       [--sound]  (the real sound and picture output, into devices that nobody hears or sees)
+                       [--real-window]  (with --sound: a real window that is never shown)
+                       [--slow-read ms]  (every packet read by the game's network tick takes this long)
+                       [--real-sound]  (with --ui and --real-window: the PC's sound device, at volume 0)
+                       [--hz n]  (every picture waits for a display of n Hz)
                        [--pump ms]  (each look at the window's events takes this long)
                        [--server host:port[,password]]  (use a running relay; no delay, loss or relay-down then)
 
@@ -114,7 +119,7 @@ def start_relay(port, out):
                             stderr=subprocess.STDOUT, creationflags=QUIET)
 
 
-def start_game(name, script, quit_s, relay, out, tag, pump_ms=0, ui=False):
+def start_game(name, script, quit_s, relay, out, tag, pump_ms=0, ui=False, sound=False):
     folder = os.path.join(out, name)
     for sub in ('prefs', 'frames'):
         os.makedirs(os.path.join(folder, sub), exist_ok=True)
@@ -129,11 +134,19 @@ def start_game(name, script, quit_s, relay, out, tag, pump_ms=0, ui=False):
                ROADRASH_PREFS=os.path.join(folder, 'prefs'), RR_INPUT_SCRIPT=path,
                RR_VIDEO_DUMP_DIR=os.path.join(folder, 'frames'), RR_VIDEO_DUMP_INTERVAL_MS=os.environ.get('RR_VIDEO_DUMP_INTERVAL_MS', '5000'),
                RR_PUMP_MS=str(int(pump_ms)))
+    if sound == 'device':  # the real one, at volume 0
+        del env['RR_AUDIO_SILENT']
+        env['RR_VIDEO_HEADLESS'] = '0'
+    elif sound:
+        del env['RR_AUDIO_SILENT']
+        env.update(SDL_AUDIO_DRIVER='dummy', RR_VIDEO_HEADLESS='0')
+        if 'RR_WINDOW_HIDDEN' not in env:
+            env['SDL_VIDEO_DRIVER'] = 'offscreen'
     if ui:  # through the multiplayer dialogs, with the server already filled in
         del env['RR_NET'], env['RR_NET_NAME']
         server, _, password = relay.partition(',')
         with open(os.path.join(folder, 'prefs', 'port_options.txt'), 'w') as f:
-            f.write('net_last=1\nnet_server=%s\nnet_password=%s\nnet_name=%s\n'
+            f.write('volume_master=0\nnet_last=1\nnet_server=%s\nnet_password=%s\nnet_name=%s\n'
                     % (server.replace(':', '%3A'), password, name))
     env['PATH'] = os.path.join(PORT, 'third_party', 'SDL3-3.4.22', 'SDL3-3.4.22', 'lib', 'x64') + ';' + env['PATH']
     exe = os.path.join(PORT, 'recomp', 'build' + ('-' + tag if tag else ''), 'obj', 'rrsim.exe')
@@ -151,6 +164,11 @@ def main():
     p.add_argument('--tag', default='')
     p.add_argument('--server', default='')
     p.add_argument('--ui', action='store_true')
+    p.add_argument('--sound', action='store_true')
+    p.add_argument('--hz', type=int, default=0)
+    p.add_argument('--slow-read', type=int, default=0)
+    p.add_argument('--real-window', action='store_true')
+    p.add_argument('--real-sound', action='store_true')
     a = p.parse_args()
     out = os.path.join(PORT, 'recomp', 'logs', 'net', a.name)
     os.makedirs(out, exist_ok=True)
@@ -163,15 +181,21 @@ def main():
         proxy = Proxy(port, a.delay, a.jitter, a.loss)
         server = '127.0.0.1:%d,%s' % (proxy.port, PASSWORD)
     ui = '-ui' if a.ui else ''
+    os.environ['RR_FAKE_HZ'] = str(a.hz)
+    os.environ['RR_SLOW_READ_MS'] = str(a.slow_read)
+    if a.real_sound:
+        a.sound = 'device'
+    if a.real_window:
+        os.environ['RR_WINDOW_HIDDEN'] = '1'
     begin = time.time()
-    games = {'Alice': start_game('Alice', 'net-host%s.txt' % ui, a.host_quit, server, out, a.tag, a.pump, a.ui)}
+    games = {'Alice': start_game('Alice', 'net-host%s.txt' % ui, a.host_quit, server, out, a.tag, a.pump, a.ui, a.sound)}
     done = {}
     down = up = False
     try:
         while time.time() - begin < a.limit and len(done) < 2:
             t = time.time() - begin
             if t > 15 and 'Bob' not in games:
-                games['Bob'] = start_game('Bob', 'net-join%s.txt' % ui, a.join_quit, server, out, a.tag, a.pump, a.ui)
+                games['Bob'] = start_game('Bob', 'net-join%s.txt' % ui, a.join_quit, server, out, a.tag, a.pump, a.ui, a.sound)
             if relay and a.relay_down and t > a.relay_down and not down:
                 relay.kill()
                 down = True
