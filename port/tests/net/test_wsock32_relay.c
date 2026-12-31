@@ -451,7 +451,7 @@ int main(int argc, char **argv)
     }
     snprintf(server, sizeof server, "127.0.0.1:%u", (unsigned)port);
     snprintf(readyfile, sizeof readyfile, "%srr_wsock32_relay_%u.ready",
-             getenv("TEMP") ? getenv("TEMP") : (getenv("TMP") ? getenv("TMP") : "/tmp"), (unsigned)port);
+             getenv("TEMP") ? getenv("TEMP") : (getenv("TMP") ? getenv("TMP") : "/tmp/"), (unsigned)port);
     remove(readyfile);
     set_env("RR_NET_NAME=Guest01");
     {
