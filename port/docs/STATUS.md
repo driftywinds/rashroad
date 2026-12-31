@@ -50,7 +50,7 @@ earlier states; where they disagree, this file is current.
   editor, the options panel, and the "game only / with video clips" choice at the first import.
 - Clips on a phone, including "Add the video clips?" for game files imported earlier; skipping with a gamepad.
 - Buying a bike.
-- Multiplayer: two PCs on a real LAN, more than two players, a race to the finish and a
+- Multiplayer: two PCs on a real LAN, more than two players, a race to the finish and the
   results after it. On Android: the private game and code pages, and the Paste button.
 - Android: the end of the program since v1.3.1 (`leave` in `hle/k32_thread.c`). Before, each end could count as a crash.
 - The gamepad and touch paths of the port's own dialogs.

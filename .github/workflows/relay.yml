@@ -93,7 +93,11 @@ jobs:
           set -euo pipefail
           echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           docker tag roadrash-relay:ci "$IMAGE:$GITHUB_SHA-${{ matrix.arch }}"
-          docker push "$IMAGE:$GITHUB_SHA-${{ matrix.arch }}"
+          for attempt in 1 2 3 4; do # the registry sometimes answers "unknown blob"
+            if docker push "$IMAGE:$GITHUB_SHA-${{ matrix.arch }}"; then exit 0; fi
+            sleep 10
+          done
+          exit 1
   publish:
     needs: docker
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
