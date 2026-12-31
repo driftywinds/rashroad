@@ -1,4 +1,4 @@
-# Status (2026-12-30, after v1.2.5)
+# Status (2026-12-31, after v1.2.5)
 
 "Checked" means seen in a scripted run or a test on Windows x64. Older notes in `docs/hle/` describe
 earlier states; where they disagree, this file is current.
@@ -29,7 +29,11 @@ earlier states; where they disagree, this file is current.
 - Leaving the app and coming back (`tools/driver/away.txt`): a menu that stands still is drawn again, a race goes
   on, and both survive a lost graphics device. The PC run plays these events; Android's own part is below.
 - The game without a `VIDEO` folder: menus and a race run, clips are simply left out.
-- Test suites: kernel, audio, user32 (`tests/hle`, `tests/audio`, `tests/video`).
+- Test suites: kernel, audio, user32 (`tests/hle`, `tests/audio`, `tests/video`), network (`tests/net`, `tests/net_ui`,
+  and `cargo test` in `relay/`).
+- Two copies racing through the relay on one PC; see Multiplayer.
+- Closing the window during a race: the game ends within 5 s; in a network race it also tells the relay.
+- Quick double clicks in the intro. Two of them used to queue two WM_QUIT, and the second one crashed the game.
 
 ## Not checked
 - A rare freeze during a race, seen once on Windows (picture stopped after 92 s, no crash). Probable cause, now
@@ -45,9 +49,10 @@ earlier states; where they disagree, this file is current.
 - On a phone: the on-screen keyboard, the system file chooser for Load Game and `SaveProvider`, the touch layout
   editor, the options panel, and the "game only / with video clips" choice at the first import.
 - Clips on a phone, including "Add the video clips?" for game files imported earlier; skipping with a gamepad.
-- Buying a bike; Mano-a-Mano beyond its first menu (network play).
+- Buying a bike.
+- Multiplayer: two PCs on a real LAN, a relay on a real server, more than two players, a race to the finish and a
+  second race, and everything about it on Android.
 - The gamepad and touch paths of the port's own dialogs.
-- Closing the window during a race since the message queue change.
 
 ## Known gaps
 - The `.MP4` clips are not played. The port reports them as missing (`hle/k32_file.c`), so the game takes the
@@ -140,6 +145,21 @@ copies of an earlier export; a save of the game folder hidden by one of the same
 On a PC the entry opens the save folder. Up to v1.2.5 it failed: Windows refuses a `file:` address with `..` in it.
 On Android uninstalling removes the saves; Android 10 and later offer to keep them (`hasFragileUserData`).
 Updating over an installed version keeps them.
+
+## Multiplayer
+`hle/wsock32.c` implements the game's Winsock calls on `platform/net.c` (LAN sockets) or `platform/net_relay.c` (the
+relay of `relay/PROTOCOL.md`, a virtual LAN 10.77.x.y). `hle/net_dialog.c` asks which one when the game starts Winsock.
+`hle/net_filter.c` drops malformed datagrams before the game sees them.
+- Seen with two copies through the relay on one PC: lobby, chat lines, the same race at 53 to 60 fps, hits, falls, a bust.
+  While both ride, the gap is the same on both screens (0.000 and 0.001).
+- The same with 80 to 110 ms of delay each way and 2 % loss.
+- After a fall the game sends the bike (record type 1) and the rider on foot (type 2) separately, and the gap on the
+  other screen counts to the bike. The two screens then show different gaps. The data arrives unchanged.
+- The relay gone for 1.5 s: both copies rejoin with their old addresses and the race goes on. Gone for 5 s: the game gives
+  up by itself ("Remote party disconnected"), one player races on, the other is back in the lobby.
+- `tools/net_race.py` repeats these runs without a window. `play2.ps1` starts a relay and two windows to play in.
+- `RR_NET=lan` or `RR_NET=relay:<host>:<port>,<password>` with `RR_NET_NAME=<name>` skips the dialog; `RR_LOG_NET=1` logs
+  the datagrams. `RR_DEBUG_PORT=<port>` opens a debug console on 127.0.0.1 (`help` lists its commands).
 
 ## Scripted runs
 `tools/driver/shot.sh <name> <seconds> <interval-ms> <cols> <rows>` runs `tools/driver/<name>.txt`

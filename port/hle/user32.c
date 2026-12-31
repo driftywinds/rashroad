@@ -3,13 +3,14 @@
  * Window classes, windows, per-thread message queue, timers, keyboard/mouse state,
  * cursors, window properties, menu-less dialogs from PE resources and string resources.
  * WndProcs are guest code and are always reached through hle_callback()/guest_call().
- * Built-in Button/Edit/Static/ListBox/ComboBox/ScrollBar classes are handled in C.
+ * Built-in Button/Edit/Static/ListBox/ComboBox/ScrollBar/SysListView32 classes are handled in C.
  */
 #include "hle.h"
 #include "api.h"
 #include "video_internal.h"
 #include "video_mci.h"
 #include "modal.h"
+#include "../platform/net.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -59,6 +60,7 @@
 #define UW_MSG_COMMAND 0x0111u
 #define UW_MSG_SYSCOMMAND 0x0112u
 #define UW_MSG_TIMER 0x0113u
+#define UW_MSG_NOTIFY 0x004Eu
 #define UW_MSG_GETDLGCODE 0x0087u
 #define UW_BM_GETCHECK 0x00F0u
 #define UW_BM_SETCHECK 0x00F1u
@@ -130,6 +132,77 @@ typedef struct UWin {
     uint8_t extra[64];
 } UWin;
 
+/* ---- SysListView32 (Comctl32 common control, report view) -------------------------
+ * Only what the game's Mano-a-Mano dialog 100 uses: a report-view list with 6 columns,
+ * virtual item text (LVN_GETDISPINFOA), LVFI_PARAM find, single selection,
+ * LVN_ITEMCHANGED/LVN_COLUMNCLICK/LVN_DELETEALLITEMS notifications and LVM_SORTITEMS.
+ * Item text set by LVM_INSERTITEMA/LVM_SETITEMTEXTA is stored here as a fallback for views
+ * whose parent does not answer LVN_GETDISPINFOA. */
+#define ULV_MAX_COLS 8
+#define ULV_MAX_ROWS 32
+#define ULV_TEXT 96
+#define LVM_FIRST 0x1000u
+#define LVM_GETITEMCOUNT (LVM_FIRST + 4u)
+#define LVM_SETITEMA (LVM_FIRST + 6u)
+#define LVM_INSERTITEMA (LVM_FIRST + 7u)
+#define LVM_DELETEITEM (LVM_FIRST + 8u)
+#define LVM_DELETEALLITEMS (LVM_FIRST + 9u)
+#define LVM_GETNEXTITEM (LVM_FIRST + 12u)
+#define LVM_FINDITEMA (LVM_FIRST + 13u)
+#define LVM_GETITEMRECT (LVM_FIRST + 14u)
+#define LVM_GETITEMPOSITION (LVM_FIRST + 16u)
+#define LVM_ENSUREVISIBLE (LVM_FIRST + 19u)
+#define LVM_REDRAWITEMS (LVM_FIRST + 21u)
+#define LVM_INSERTCOLUMNA (LVM_FIRST + 27u)
+#define LVM_DELETECOLUMN (LVM_FIRST + 28u)
+#define LVM_GETCOLUMNA (LVM_FIRST + 25u)
+#define LVM_SETCOLUMNA (LVM_FIRST + 26u) /* commctrl.h: LVM_SETCOLUMNA = LVM_FIRST + 26 */
+#define LVM_GETCOLUMNWIDTH (LVM_FIRST + 29u)
+#define LVM_SETCOLUMNWIDTH (LVM_FIRST + 30u)
+#define LVM_GETHEADER (LVM_FIRST + 31u)
+#define LVM_GETTOPINDEX (LVM_FIRST + 39u)
+#define LVM_SETITEMSTATE (LVM_FIRST + 43u)
+#define LVM_GETITEMSTATE (LVM_FIRST + 44u)
+#define LVM_GETITEMTEXTA (LVM_FIRST + 45u)
+#define LVM_SETITEMTEXTA (LVM_FIRST + 46u)
+#define LVM_SETITEMCOUNT (LVM_FIRST + 47u)
+#define LVM_SORTITEMS (LVM_FIRST + 48u)
+#define LVM_GETSELECTEDCOUNT (LVM_FIRST + 50u)
+#define LVM_SETEXTENDEDLISTVIEWSTYLE (LVM_FIRST + 54u)
+#define LVM_GETEXTENDEDLISTVIEWSTYLE (LVM_FIRST + 55u)
+#define LVM_GETSUBITEMRECT (LVM_FIRST + 56u)
+#define LVM_SCROLL (LVM_FIRST + 20u)
+#define LVIS_FOCUSED 1u
+#define LVIS_SELECTED 2u
+#define LVIF_TEXT 1u
+#define LVIF_PARAM 4u
+#define LVIF_STATE 8u
+#define LVN_FIRST (-100)
+#define LVN_ITEMCHANGED (LVN_FIRST - 1)
+#define LVN_DELETEITEM (LVN_FIRST - 3)
+#define LVN_DELETEALLITEMS (LVN_FIRST - 4)
+#define LVN_COLUMNCLICK (LVN_FIRST - 8)
+#define LVN_GETDISPINFOA (LVN_FIRST - 50)
+typedef struct UListView {
+    int cols;
+    struct {
+        int fmt;
+        int cx;
+        char text[64];
+    } col[ULV_MAX_COLS];
+    int n;
+    struct {
+        uint32_t lparam;
+        uint32_t state;
+        char text[ULV_MAX_COLS][ULV_TEXT];
+    } row[ULV_MAX_ROWS];
+    int sel;
+    int top;
+    int item_h;
+    int header_h;
+    uint32_t ext_style;
+} UListView;
+
 typedef struct UMsg {
     uint32_t tid; /* thread whose queue holds it */
     uint32_t hwnd;
@@ -189,6 +262,9 @@ static int g_show_cursor;
 static int g_mouse_down[3];
 static uint8_t g_key_pressed[256];
 static uint32_t g_cs_scratch;
+static UListView g_lv[UW_MAX];
+static uint32_t g_lv_scratch;
+static uint32_t g_lv_logged[4]; /* one bit per unknown LVM message, logged once */
 static int g_res_logged;
 
 #define ARG(i) hle_arg(c, (i))
@@ -335,6 +411,7 @@ static const char *builtin_class_name(int kind)
     case 4: return "ListBox";
     case 5: return "ComboBox";
     case 6: return "ScrollBar";
+    case 7: return "SysListView32";
     default: return "Static";
     }
 }
@@ -342,7 +419,7 @@ static const char *builtin_class_name(int kind)
 static int builtin_kind_from_name(const char *name)
 {
     int k;
-    for (k = 1; k <= 6; k++) {
+    for (k = 1; k <= 7; k++) {
         if (ci_equal(name, builtin_class_name(k))) {
             return k;
         }
@@ -575,6 +652,23 @@ static void queue_push(uint32_t hwnd, uint32_t msg, uint32_t wp, uint32_t lp)
 {
     const UWin *w = hwnd ? win_from(hwnd) : NULL;
     queue_push_thread(w ? w->tid : k32_current_tid(), hwnd, msg, wp, lp);
+}
+
+/* PostQuitMessage sets one flag per thread in Windows: a second call before the first WM_QUIT was
+ * taken only replaces the exit code. Two queued WM_QUITs would end the next message loop as well:
+ * two quick clicks in the intro skipped it and then "chose" race 0 in the menu, which crashed. */
+static void queue_post_quit(uint32_t code)
+{
+    uint32_t tid = k32_current_tid();
+    int i;
+    for (i = 0; i < g_qcount; i++) {
+        UMsg *m = &g_queue[(g_qhead + i) % UQ_MAX];
+        if (m->tid == tid && m->message == UW_MSG_QUIT) {
+            m->wparam = code;
+            return;
+        }
+    }
+    queue_push(0u, UW_MSG_QUIT, code, 0u);
 }
 
 void user32_post(uint32_t hwnd, uint32_t msg, uint32_t wp, uint32_t lp)
@@ -907,6 +1001,9 @@ static void pump_platform(Cpu *c)
     }
     if (g_close_ms && hle_mono_ns() / 1000000ull > g_close_ms + 5000u) {
         hle_log("window closed but the game did not leave within 5 s: exiting");
+        /* _Exit skips atexit handlers (and so the LEAVE registered by rr_net_start); tell the relay
+         * directly, with the bounded wait of rr_relay_stop, before leaving. */
+        rr_net_stop();
         _Exit(0);
     }
     rr_video_pump();
@@ -1114,7 +1211,671 @@ static void invalidate_window(UWin *w)
     w->inv_b = w->h;
 }
 
-static void control_paint(UWin *w)
+/* ---- SysListView32 ----------------------------------------------------------------- */
+
+static UListView *lv_from(UWin *w)
+{
+    return w ? &g_lv[w - g_win] : NULL;
+}
+
+static int lv_colwidth(const UListView *lv, int col)
+{
+    if (col < 0 || col >= ULV_MAX_COLS) {
+        return 80;
+    }
+    return lv->col[col].cx > 0 ? lv->col[col].cx : 80;
+}
+
+/* NMHDR at b, then either NMLISTVIEW (12+28 bytes for iItem..lParam) or
+ * NMLVDISPINFO (12 + LVITEM). Returns the notification result. */
+static uint32_t lv_notify_list(Cpu *c, UWin *w, uint32_t code, int item, int sub,
+                               uint32_t newstate, uint32_t oldstate, uint32_t changed,
+                               uint32_t lparam)
+{
+    uint32_t b;
+    if (!c || !w || !w->parent) {
+        return 0;
+    }
+    if (!g_lv_scratch) {
+        g_lv_scratch = com_alloc(256u);
+        if (!g_lv_scratch) {
+            return 0;
+        }
+    }
+    b = g_lv_scratch;
+    memset(g_mem + b, 0, 128u);
+    wr32(b + 0u, w->hwnd);       /* NMHDR.hwndFrom */
+    wr32(b + 4u, w->ctl_id);     /* NMHDR.idFrom */
+    wr32(b + 8u, (uint32_t)code); /* NMHDR.code, signed value as Windows sends it */
+    wr32(b + 12u, (uint32_t)item);
+    wr32(b + 16u, (uint32_t)sub);
+    wr32(b + 20u, newstate);
+    wr32(b + 24u, oldstate);
+    wr32(b + 28u, changed);
+    wr32(b + 32u, 0u);           /* ptAction.x */
+    wr32(b + 36u, 0u);           /* ptAction.y */
+    wr32(b + 40u, lparam);
+    return send_to_window(c, win_from(w->parent), UW_MSG_NOTIFY, w->ctl_id, b);
+}
+
+/* Text of one cell. The game's dialog answers LVN_GETDISPINFOA (-150): NMLVDISPINFOA with
+ * a LVITEM at +12; it sets item.pszText to guest text or writes into item.pszText. */
+static void lv_cell_text(Cpu *c, UWin *w, UListView *lv, int row, int col, char *out, size_t cap)
+{
+    char tmp[ULV_TEXT];
+    out[0] = 0;
+    if (row < 0 || row >= lv->n || cap == 0) {
+        return;
+    }
+    if (c && w->parent) {
+        uint32_t b;
+        if (!g_lv_scratch) {
+            g_lv_scratch = com_alloc(256u);
+        }
+        b = g_lv_scratch;
+        if (b) {
+            uint32_t p;
+            memset(g_mem + b, 0, 256u);
+            wr32(b + 0u, w->hwnd);
+            wr32(b + 4u, w->ctl_id);
+            wr32(b + 8u, (uint32_t)LVN_GETDISPINFOA);
+            wr32(b + 12u, LVIF_TEXT);          /* LVITEM.mask */
+            wr32(b + 16u, (uint32_t)row);      /* iItem */
+            wr32(b + 20u, (uint32_t)col);      /* iSubItem */
+            wr32(b + 24u, lv->row[row].state); /* state */
+            wr32(b + 28u, 0u);                 /* stateMask */
+            wr32(b + 32u, b + 64u);            /* pszText: buffer the handler may fill */
+            wr32(b + 36u, ULV_TEXT);           /* cchTextMax */
+            wr32(b + 40u, 0u);                 /* iImage */
+            wr32(b + 44u, lv->row[row].lparam); /* lParam (the game's game record) */
+            wr32(b + 48u, 0u);                 /* iIndent */
+            (void)send_to_window(c, win_from(w->parent), UW_MSG_NOTIFY, w->ctl_id, b);
+            p = rd32(b + 32u);
+            if (p >= 0x10000u) {
+                read_guest_str(p, tmp, sizeof tmp);
+                out[0] = 0;
+                snprintf(out, cap, "%s", tmp);
+            }
+        }
+    }
+    if (!out[0]) {
+        snprintf(out, cap, "%s", lv->row[row].text[col]);
+    }
+}
+
+static void lv_state_changed(Cpu *c, UWin *w, UListView *lv, int row, uint32_t oldstate)
+{
+    if (row >= 0 && row < lv->n) {
+        (void)lv_notify_list(c, w, (uint32_t)LVN_ITEMCHANGED, row, 0, lv->row[row].state,
+                             oldstate, LVIF_STATE, lv->row[row].lparam);
+    }
+}
+
+static void lv_select(Cpu *c, UWin *w, UListView *lv, int row)
+{
+    int old = lv->sel;
+    if (row < -1 || row >= lv->n) {
+        row = -1;
+    }
+    if (old == row) {
+        return;
+    }
+    if (old >= 0 && old < lv->n) {
+        uint32_t os = lv->row[old].state;
+        lv->row[old].state &= ~(LVIS_SELECTED | LVIS_FOCUSED);
+        lv_state_changed(c, w, lv, old, os);
+    }
+    lv->sel = row;
+    if (row >= 0) {
+        uint32_t os = lv->row[row].state;
+        lv->row[row].state |= LVIS_SELECTED | LVIS_FOCUSED;
+        lv_state_changed(c, w, lv, row, os);
+    }
+    invalidate_window(w);
+}
+
+static void lv_ensure_visible(UWin *w, UListView *lv, int row)
+{
+    int vis;
+    if (row < 0 || row >= lv->n) {
+        return;
+    }
+    vis = w->h - lv->header_h;
+    if (vis < lv->item_h) {
+        vis = lv->item_h;
+    }
+    vis /= lv->item_h;
+    if (vis < 1) {
+        vis = 1;
+    }
+    if (row < lv->top) {
+        lv->top = row;
+    } else if (row >= lv->top + vis) {
+        lv->top = row - vis + 1;
+    }
+    if (lv->top < 0) {
+        lv->top = 0;
+    }
+    if (lv->top > 0 && lv->top + vis > lv->n) {
+        lv->top = lv->n - vis;
+        if (lv->top < 0) {
+            lv->top = 0;
+        }
+    }
+}
+
+static void lv_paint(Cpu *c, UWin *w, UListView *lv)
+{
+    uint32_t hdc = gdi_screen_dc();
+    int32_t ox, oy;
+    int x, y, i, col, xr, yr;
+    char text[ULV_TEXT + 16];
+    win_origin(w, &ox, &oy);
+    if (getenv("RR_LOG_LVM") && lv->n > 0) {
+        static int logged;
+        if (logged < 3) {
+            int k;
+            logged++;
+            hle_log("SysListView32 paint: %dx%d at %d,%d cols %d n %d top %d sel %d", w->w, w->h,
+                    (int)ox, (int)oy, lv->cols, lv->n, lv->top, lv->sel);
+            for (k = 0; k < lv->cols; k++) {
+                hle_log("SysListView32 paint: col %d cx %d text '%s'", k, lv->col[k].cx, lv->col[k].text);
+            }
+        }
+    }
+    if (w->w <= 0 || w->h <= 0) {
+        return;
+    }
+    xr = ox + w->w;
+    yr = oy + w->h;
+    gdi_dc_fill(hdc, ox, oy, xr, yr, 0x00ffffffu);
+    if (lv->header_h > 0) {
+        gdi_dc_fill(hdc, ox, oy, xr, oy + lv->header_h, 0x00c0c0c0u);
+        gdi_dc_set_text_color(hdc, 0x000000u);
+        gdi_dc_set_bk_mode(hdc, 1);
+        x = ox;
+        for (col = 0; col < lv->cols && x < xr; col++) {
+            int cw = lv_colwidth(lv, col);
+            int32_t rect[4];
+            rect[0] = x + 3;
+            rect[1] = oy;
+            rect[2] = x + cw < xr ? x + cw : xr;
+            rect[3] = oy + lv->header_h;
+            if (rect[2] > rect[0] && lv->col[col].text[0]) {
+                gdi_draw_text_ex(hdc, lv->col[col].text, -1, rect, 0x00008024u, 0);
+            }
+            x += cw;
+        }
+        x = ox;
+        for (col = 0; col < lv->cols && x < xr; col++) {
+            if (x > ox) {
+                gdi_dc_fill(hdc, x, oy, x + 1, oy + lv->header_h, 0x00808080u);
+            }
+            x += lv_colwidth(lv, col);
+        }
+        gdi_dc_fill(hdc, ox, oy + lv->header_h - 1, xr, oy + lv->header_h, 0x00808080u);
+    }
+    for (i = lv->top; i < lv->n; i++) {
+        int yb;
+        y = oy + lv->header_h + (i - lv->top) * lv->item_h;
+        if (y >= yr) {
+            break;
+        }
+        yb = y + lv->item_h < yr ? y + lv->item_h : yr;
+        if (i == lv->sel) {
+            gdi_dc_fill(hdc, ox + 1, y, xr - 1, yb, 0x00800000u);
+        }
+        gdi_dc_set_text_color(hdc, i == lv->sel ? 0x00ffffffu : 0x000000u);
+        x = ox;
+        for (col = 0; col < lv->cols && x < xr; col++) {
+            int cw = lv_colwidth(lv, col);
+            int32_t rect[4];
+            rect[0] = x + 3;
+            rect[1] = y;
+            rect[2] = x + cw < xr ? x + cw : xr;
+            rect[3] = yb;
+            if (rect[2] > rect[0]) {
+                lv_cell_text(c, w, lv, i, col, text, sizeof text);
+                if (text[0]) {
+                    gdi_draw_text_ex(hdc, text, -1, rect, 0x00008024u, 0);
+                }
+            }
+            x += cw;
+        }
+    }
+    gdi_dc_fill(hdc, ox, oy, xr, oy + 1, 0x00808080u);
+    gdi_dc_fill(hdc, ox, oy, ox + 1, yr, 0x00808080u);
+    gdi_dc_fill(hdc, xr - 1, oy, xr, yr, 0x00808080u);
+    gdi_dc_fill(hdc, ox, yr - 1, xr, yr, 0x00808080u);
+}
+
+static void lv_log_unknown(uint32_t msg)
+{
+    uint32_t id = msg - LVM_FIRST;
+    if (id < 256u && !(g_lv_logged[id / 32u] & (1u << (id % 32u)))) {
+        g_lv_logged[id / 32u] |= 1u << (id % 32u);
+        hle_log("SysListView32: LVM message 0x%04x (%u) not handled", (unsigned)msg, (unsigned)msg);
+    }
+}
+
+/* Handles the LVM_* messages of a report-view list. Returns 1 when handled. */
+static int lv_message(Cpu *c, UWin *w, UListView *lv, uint32_t msg, uint32_t wp, uint32_t lp, uint32_t *ret)
+{
+    char tmp[ULV_TEXT];
+    uint32_t r = 0;
+    *ret = 0;
+    switch (msg) {
+    case LVM_GETITEMCOUNT:
+        r = (uint32_t)lv->n;
+        break;
+    case LVM_GETTOPINDEX:
+        r = (uint32_t)lv->top;
+        break;
+    case LVM_GETSELECTEDCOUNT:
+        r = lv->sel >= 0 ? 1u : 0u;
+        break;
+    case LVM_GETHEADER:
+        r = 0;
+        break;
+    case LVM_SETEXTENDEDLISTVIEWSTYLE:
+        if (lp != 0u) {
+            lv->ext_style = (lv->ext_style & ~lp) | (wp & lp);
+        } else {
+            lv->ext_style = wp;
+        }
+        r = lv->ext_style;
+        invalidate_window(w);
+        break;
+    case LVM_GETEXTENDEDLISTVIEWSTYLE:
+        r = lv->ext_style;
+        break;
+    case LVM_INSERTCOLUMNA:
+    case LVM_SETCOLUMNA: {
+        int at = (int)wp, mask, fmt, cx, sub;
+        uint32_t psz;
+        if (lp < 0x10000u) {
+            break;
+        }
+        mask = (int)rd32(lp + 0u);
+        fmt = (int)rd32(lp + 4u);
+        cx = (int)rd32(lp + 8u);
+        psz = rd32(lp + 12u);
+        sub = (int)rd32(lp + 20u);
+        if (msg == LVM_SETCOLUMNA && (at < 0 || at >= lv->cols)) {
+            r = 0;
+            break;
+        }
+        if (msg == LVM_INSERTCOLUMNA) {
+            if (at < 0 || at > lv->cols || lv->cols >= ULV_MAX_COLS) {
+                r = 0;
+                break;
+            }
+            if (at <= lv->cols) {
+                memset(&lv->col[lv->cols], 0, sizeof lv->col[0]);
+                memmove(&lv->col[at + 1], &lv->col[at], (size_t)(lv->cols - at) * sizeof lv->col[0]);
+                memset(&lv->col[at], 0, sizeof lv->col[0]);
+                lv->cols++;
+            } else {
+                at = lv->cols;
+                memset(&lv->col[at], 0, sizeof lv->col[0]);
+                lv->cols++;
+            }
+        }
+        if (mask & 1) {
+            read_guest_str(psz, tmp, sizeof tmp);
+            snprintf(lv->col[at].text, sizeof lv->col[at].text, "%s", tmp);
+        }
+        if (mask & 2) {
+            lv->col[at].fmt = fmt;
+        }
+        if (mask & 4) {
+            lv->col[at].cx = cx;
+        }
+        (void)sub;
+        if (getenv("RR_LOG_LVM")) {
+            hle_log("SysListView32: %s column at %d mask %x fmt %d cx %d sub %d text '%s' -> cols %d",
+                    msg == LVM_INSERTCOLUMNA ? "insert" : "set", at, (unsigned)mask, fmt, cx, sub,
+                    lv->col[at].text, lv->cols);
+        }
+        r = (uint32_t)at;
+        invalidate_window(w);
+        break;
+    }
+    case LVM_SETCOLUMNWIDTH: {
+        int at = (int)wp;
+        if (at >= 0 && at < lv->cols) {
+            lv->col[at].cx = (int)lp;
+            r = 1;
+            invalidate_window(w);
+        }
+        break;
+    }
+    case LVM_INSERTITEMA:
+    case LVM_SETITEMA: {
+        int at = (int)wp, mask;
+        uint32_t psz, lparam;
+        int sub;
+        if (lp < 0x10000u) {
+            break;
+        }
+        mask = (int)rd32(lp + 0u);
+        if (msg == LVM_INSERTITEMA) {
+            if (at < 0 || at >= ULV_MAX_ROWS) {
+                at = lv->n;
+            }
+            if (lv->n >= ULV_MAX_ROWS) {
+                break;
+            }
+            if (at > lv->n) {
+                at = lv->n;
+            }
+            memmove(&lv->row[at + 1], &lv->row[at], (size_t)(lv->n - at) * sizeof lv->row[0]);
+            memset(&lv->row[at], 0, sizeof lv->row[0]);
+            lv->n++;
+            if (lv->sel >= at) {
+                lv->sel++;
+            }
+        } else if (at < 0 || at >= lv->n) {
+            break;
+        }
+        psz = rd32(lp + 20u);
+        sub = (int)rd32(lp + 8u);
+        lparam = rd32(lp + 32u);
+        if (mask & LVIF_TEXT) {
+            read_guest_str(psz, tmp, sizeof tmp);
+            if (sub >= 0 && sub < ULV_MAX_COLS) {
+                snprintf(lv->row[at].text[sub], ULV_TEXT, "%s", tmp);
+            }
+        }
+        if (mask & LVIF_PARAM) {
+            lv->row[at].lparam = lparam;
+        }
+        if (msg == LVM_INSERTITEMA) {
+            (void)lv_notify_list(c, w, (uint32_t)(LVN_FIRST - 2), at, 0, 0, 0, 0, lv->row[at].lparam);
+            r = (uint32_t)at;
+        } else {
+            r = 1;
+        }
+        if (getenv("RR_LOG_LVM")) {
+            hle_log("SysListView32: %s item at %d mask %x sub %d lparam %08x text '%s' -> n %d",
+                    msg == LVM_INSERTITEMA ? "insert" : "set", at, (unsigned)mask, sub, (unsigned)lparam,
+                    lv->row[at].text[0], lv->n);
+        }
+        invalidate_window(w);
+        break;
+    }
+    case LVM_GETITEMTEXTA:
+    case LVM_SETITEMTEXTA: {
+        int at = (int)wp, sub;
+        uint32_t psz;
+        int maxn;
+        if (at < 0 || at >= lv->n || lp < 0x10000u) {
+            break;
+        }
+        sub = (int)rd32(lp + 8u);
+        psz = rd32(lp + 20u);
+        maxn = (int)rd32(lp + 24u);
+        if (msg == LVM_GETITEMTEXTA) {
+            lv_cell_text(c, w, lv, at, sub, tmp, sizeof tmp);
+            r = (uint32_t)strlen(tmp);
+            if (psz >= 0x10000u && maxn > 0) {
+                if ((int)r >= maxn) {
+                    r = (uint32_t)(maxn - 1);
+                }
+                memcpy(g_mem + psz, tmp, r);
+                wr8(psz + r, 0u);
+            }
+        } else {
+            if (sub >= 0 && sub < ULV_MAX_COLS) {
+                read_guest_str(psz, tmp, sizeof tmp);
+                snprintf(lv->row[at].text[sub], ULV_TEXT, "%s", tmp);
+                r = 1;
+                invalidate_window(w);
+            }
+        }
+        break;
+    }
+    case LVM_FINDITEMA: {
+        int at, i;
+        uint32_t flags, psz, lparam;
+        tmp[0] = 0;
+        if (lp < 0x10000u) {
+            r = 0xffffffffu;
+            break;
+        }
+        flags = rd32(lp + 0u);
+        psz = rd32(lp + 4u);
+        lparam = rd32(lp + 8u);
+        at = (int)wp;
+        if (at < 0 || at >= lv->n) {
+            at = 0;
+        }
+        r = 0xffffffffu;
+        for (i = at; i < lv->n; i++) {
+            int hit = 0;
+            if ((flags & 1u) && lv->row[i].lparam == lparam) {
+                hit = 1;
+            } else if (!(flags & 1u) && (flags & (2u | 4u | 8u))) {
+                char cell[ULV_TEXT];
+                if (tmp[0] == 0) {
+                    read_guest_str(psz, tmp, sizeof tmp);
+                }
+                lv_cell_text(c, w, lv, i, 0, cell, sizeof cell);
+                if (flags & 8u) {
+                    hit = ci_equal(cell, tmp);
+                } else {
+                    /* LVFI_STRING/PARTIAL/SUBSTRING with this game's case: ignore case */
+                    char a[ULV_TEXT], b2[ULV_TEXT];
+                    size_t k;
+                    snprintf(a, sizeof a, "%s", cell);
+                    snprintf(b2, sizeof b2, "%s", tmp);
+                    for (k = 0; a[k] && b2[k]; k++) {
+                        char ca = a[k], cb = b2[k];
+                        if (ca >= 'A' && ca <= 'Z') ca = (char)(ca + 32);
+                        if (cb >= 'A' && cb <= 'Z') cb = (char)(cb + 32);
+                        if (ca != cb) break;
+                    }
+                    hit = (b2[k] == 0 && (flags & 4u || a[k] == 0)) || ((flags & 2u) && a[k] == 0 && b2[k] == 0);
+                }
+            }
+            if (hit) {
+                r = (uint32_t)i;
+                break;
+            }
+        }
+        if (getenv("RR_LOG_LVM")) {
+            hle_log("SysListView32: find flags %x lparam %08x -> %d (n %d)", (unsigned)flags,
+                    (unsigned)lparam, (int)r, lv->n);
+        }
+        break;
+    }
+    case LVM_DELETEITEM: {
+        int at = (int)wp;
+        if (at >= 0 && at < lv->n) {
+            (void)lv_notify_list(c, w, (uint32_t)LVN_DELETEITEM, at, 0, 0, 0, 0, lv->row[at].lparam);
+            memmove(&lv->row[at], &lv->row[at + 1], (size_t)(lv->n - at - 1) * sizeof lv->row[0]);
+            lv->n--;
+            memset(&lv->row[lv->n], 0, sizeof lv->row[0]);
+            if (lv->sel == at) {
+                lv->sel = -1;
+            } else if (lv->sel > at) {
+                lv->sel--;
+            }
+            r = 1;
+            invalidate_window(w);
+        }
+        break;
+    }
+    case LVM_DELETEALLITEMS: {
+        uint32_t keep = lv_notify_list(c, w, (uint32_t)LVN_DELETEALLITEMS, 0, 0, 0, 0, 0, 0);
+        if (keep != 0u) {
+            r = 0; /* the owner refused */
+            break;
+        }
+        lv->n = 0;
+        lv->sel = -1;
+        lv->top = 0;
+        memset(lv->row, 0, sizeof lv->row);
+        r = 1;
+        invalidate_window(w);
+        break;
+    }
+    case LVM_GETNEXTITEM: {
+        int at = (int)wp, i;
+        if (at < -1 || at >= lv->n) {
+            r = 0xffffffffu;
+            break;
+        }
+        r = 0xffffffffu;
+        for (i = at + 1; i < lv->n; i++) {
+            uint32_t want = lp;
+            uint32_t have = lv->row[i].state;
+            if (want == 0u) {
+                r = (uint32_t)i;
+                break;
+            }
+            if ((have & want) != 0u) {
+                r = (uint32_t)i;
+                break;
+            }
+        }
+        break;
+    }
+    case LVM_GETITEMSTATE:
+        if ((int)wp >= 0 && (int)wp < lv->n) {
+            r = lv->row[wp].state & lp;
+        }
+        break;
+    case LVM_SETITEMSTATE: {
+        int at = (int)wp;
+        uint32_t state, mask;
+        if (at < 0 || at >= lv->n || lp < 0x10000u) {
+            break;
+        }
+        state = rd32(lp + 12u);
+        mask = rd32(lp + 16u);
+        if (mask & LVIS_SELECTED) {
+            if (state & LVIS_SELECTED) {
+                lv_select(c, w, lv, at);
+            } else if (lv->sel == at) {
+                lv_select(c, w, lv, -1);
+            }
+        }
+        r = 1;
+        break;
+    }
+    case LVM_ENSUREVISIBLE:
+        if ((int)wp >= 0 && (int)wp < lv->n) {
+            lv_ensure_visible(w, lv, (int)wp);
+            r = 1;
+            invalidate_window(w);
+        }
+        break;
+    case LVM_REDRAWITEMS:
+        r = 1;
+        invalidate_window(w);
+        break;
+    case LVM_SETITEMCOUNT:
+        /* The game uses LVM_INSERTITEMA, not a virtual item count. */
+        r = 0;
+        break;
+    case LVM_GETITEMRECT:
+    case LVM_GETSUBITEMRECT: {
+        int at = (int)wp, y, x, col, cw;
+        uint32_t p = lp;
+        if (at < 0 || at >= lv->n || p < 0x10000u) {
+            r = 0;
+            break;
+        }
+        y = lv->header_h + (at - lv->top) * lv->item_h;
+        col = (msg == LVM_GETSUBITEMRECT) ? (int)rd32(p + 4u) : 0;
+        x = 0;
+        {
+            int k;
+            for (k = 0; k < col && k < lv->cols; k++) {
+                x += lv_colwidth(lv, k);
+            }
+        }
+        cw = lv_colwidth(lv, col);
+        wr32(p + 0u, (uint32_t)x);
+        wr32(p + 4u, (uint32_t)y);
+        wr32(p + 8u, (uint32_t)(x + cw));
+        wr32(p + 12u, (uint32_t)(y + lv->item_h));
+        r = 1;
+        break;
+    }
+    case LVM_GETITEMPOSITION: {
+        int at = (int)wp;
+        if (at >= 0 && at < lv->n && lp >= 0x10000u) {
+            wr32(lp + 0u, 0u);
+            wr32(lp + 4u, (uint32_t)(lv->header_h + (at - lv->top) * lv->item_h));
+            r = 1;
+        }
+        break;
+    }
+    case LVM_SCROLL: {
+        int dy = (int)lp;
+        int vis = (w->h - lv->header_h) / lv->item_h;
+        if (vis < 1) {
+            vis = 1;
+        }
+        lv->top += dy > 0 ? (dy + lv->item_h - 1) / lv->item_h : -(int)((-dy + lv->item_h - 1) / lv->item_h);
+        if (lv->top < 0) lv->top = 0;
+        if (lv->top > lv->n - vis) lv->top = lv->n - vis;
+        if (lv->top < 0) lv->top = 0;
+        r = 1;
+        invalidate_window(w);
+        break;
+    }
+    case LVM_SORTITEMS: {
+        /* lp = compare callback (guest code), wp = lParamSort. Only the game's static
+         * LVM accessor uses this: after LVN_COLUMNCLICK it asks for a sort by that column. */
+        int i, j;
+        if (lp < 0x10000u || !c) {
+            r = 0;
+            break;
+        }
+        for (i = 1; i < lv->n; i++) {
+            for (j = i; j > 0; j--) {
+                uint32_t args[3];
+                int cmp;
+                args[0] = lv->row[j - 1].lparam;
+                args[1] = lv->row[j].lparam;
+                args[2] = wp;
+                cmp = (int)hle_callback(c, lp, 3, args);
+                if (cmp <= 0) {
+                    break;
+                }
+                {
+                    char tmprow[sizeof lv->row[0]];
+                    memcpy(tmprow, &lv->row[j - 1], sizeof tmprow);
+                    memcpy(&lv->row[j - 1], &lv->row[j], sizeof tmprow);
+                    memcpy(&lv->row[j], tmprow, sizeof tmprow);
+                }
+                if (lv->sel == j - 1) {
+                    lv->sel = j;
+                } else if (lv->sel == j) {
+                    lv->sel = j - 1;
+                }
+            }
+        }
+        r = 1;
+        invalidate_window(w);
+        break;
+    }
+    default:
+        if (msg >= LVM_FIRST && msg < LVM_FIRST + 0x100u) {
+            lv_log_unknown(msg);
+        } else {
+            return 0;
+        }
+        break;
+    }
+    *ret = r;
+    return 1;
+}
+
+static void control_paint(Cpu *c, UWin *w)
 {
     uint32_t hdc = gdi_screen_dc();
     int32_t ox;
@@ -1123,6 +1884,10 @@ static void control_paint(UWin *w)
     const char *text = w->title;
     uint32_t flags = 0x00008020u; /* DT_SINGLELINE | DT_NOPREFIX */
     uint32_t bg = 0x00c0c0c0u;
+    if (w->builtin_kind == 7) { /* SysListView32: own painting + owner text */
+        lv_paint(c, w, lv_from(w));
+        return;
+    }
     win_origin(w, &ox, &oy);
     rect[0] = ox;
     rect[1] = oy;
@@ -1194,9 +1959,92 @@ static uint32_t builtin_click(Cpu *c, UWin *w, uint32_t code)
 
 static uint32_t builtin_proc(Cpu *c, UWin *w, uint32_t msg, uint32_t wp, uint32_t lp)
 {
+    if (w->builtin_kind == 7) {
+        UListView *lv = lv_from(w);
+        uint32_t lr = 0;
+        if (msg >= 0x1000u && msg < 0x1100u && lv_message(c, w, lv, msg, wp, lp, &lr)) {
+            return lr;
+        }
+        if (msg == UW_MSG_LBUTTONDOWN) {
+            int x = (int)(int16_t)(lp & 0xffffu);
+            int y = (int)(int16_t)((lp >> 16) & 0xffffu);
+            if (!(w->style & UWS_DISABLED)) {
+                g_focus = w->hwnd;
+                if (y >= lv->header_h) {
+                    int row = lv->top + (y - lv->header_h) / (lv->item_h > 0 ? lv->item_h : 16);
+                    if (row >= 0 && row < lv->n) {
+                        lv_select(c, w, lv, row);
+                    }
+                } else if (y >= 0) {
+                    int col, xsum = 0;
+                    for (col = 0; col < lv->cols; col++) {
+                        int cw = lv_colwidth(lv, col);
+                        if (x >= xsum && x < xsum + cw) {
+                            (void)lv_notify_list(c, w, (uint32_t)LVN_COLUMNCLICK, -1, col, 0, 0, 0, 0);
+                            break;
+                        }
+                        xsum += cw;
+                    }
+                }
+            }
+            return 0;
+        }
+        if (msg == UW_MSG_LBUTTONUP) {
+            return 0;
+        }
+        if (msg == UW_MSG_KEYDOWN) {
+            int n = lv->n, sel = lv->sel, newsel = sel;
+            int vis = (w->h - lv->header_h) / (lv->item_h > 0 ? lv->item_h : 16);
+            if (vis < 1) {
+                vis = 1;
+            }
+            switch (wp) {
+            case 0x26u: newsel = sel <= 0 ? 0 : sel - 1; break; /* VK_UP */
+            case 0x28u: newsel = sel < 0 ? 0 : (sel + 1 < n ? sel + 1 : n - 1); break; /* VK_DOWN */
+            case 0x21u: newsel = sel < 0 ? 0 : sel - vis; if (newsel < 0) newsel = 0; break; /* PGUP */
+            case 0x22u: newsel = sel < 0 ? 0 : sel + vis; if (newsel >= n) newsel = n - 1; break; /* PGDN */
+            case 0x24u: newsel = 0; break; /* VK_HOME */
+            case 0x23u: newsel = n - 1; break; /* VK_END */
+            default: return 0;
+            }
+            if (n > 0 && newsel >= 0 && newsel < n && newsel != sel) {
+                lv_select(c, w, lv, newsel);
+                lv_ensure_visible(w, lv, newsel);
+                invalidate_window(w);
+            }
+            return 0;
+        }
+        if (msg == UW_MSG_MOUSEWHEEL) {
+            int delta = (int)(int16_t)((wp >> 16) & 0xffffu);
+            int step = delta > 0 ? -3 : 3;
+            int vis = (w->h - lv->header_h) / (lv->item_h > 0 ? lv->item_h : 16);
+            if (vis < 1) {
+                vis = 1;
+            }
+            lv->top += step;
+            if (lv->top < 0) {
+                lv->top = 0;
+            }
+            if (lv->top > lv->n - vis) {
+                lv->top = lv->n - vis;
+            }
+            if (lv->top < 0) {
+                lv->top = 0;
+            }
+            invalidate_window(w);
+            return 0;
+        }
+        if (msg == UW_MSG_GETDLGCODE) {
+            return 0x0008u | 0x0080u; /* DLGC_WANTARROWS | DLGC_WANTCHARS */
+        }
+        if (msg == UW_MSG_SETFOCUS || msg == UW_MSG_KILLFOCUS) {
+            invalidate_window(w);
+            return 0;
+        }
+    }
     switch (msg) {
     case UW_MSG_PAINT:
-        control_paint(w);
+        control_paint(c, w);
         w->has_invalid = 0;
         return 0;
     case UW_MSG_ERASEBKGND:
@@ -1402,6 +2250,13 @@ static uint32_t win_create_internal(Cpu *c, UClass *cl, const char *title, uint3
     win->proc = cl->proc;
     win->is_builtin = cl->is_builtin;
     win->builtin_kind = cl->builtin_kind;
+    if (win->builtin_kind == 7) {
+        UListView *lv = &g_lv[win - g_win];
+        memset(lv, 0, sizeof(*lv));
+        lv->sel = -1;
+        lv->item_h = 16;
+        lv->header_h = 18;
+    }
     snprintf(win->clsname, sizeof(win->clsname), "%s", cl->name);
     snprintf(win->title, sizeof(win->title), "%s", title ? title : "");
     win->inst = inst;
@@ -2045,7 +2900,7 @@ static uint32_t dialog_box_param(Cpu *c, uint32_t inst, uint32_t tmpl, uint32_t 
                 continue;
             }
             if (m.message == UW_MSG_QUIT) {
-                queue_push(0, UW_MSG_QUIT, m.wparam, 0);
+                queue_post_quit(m.wparam);
                 break;
             }
             {
@@ -2402,7 +3257,7 @@ void hle_user32_PostThreadMessageA(Cpu *c)
 
 void hle_user32_PostQuitMessage(Cpu *c)
 {
-    queue_push(0u, UW_MSG_QUIT, ARG(0), 0u);
+    queue_post_quit(ARG(0));
     RET(0u, 1);
 }
 

@@ -1,0 +1,26 @@
+services:
+  relay:
+    image: ghcr.io/driftywinds/rashroad-relay:latest
+    restart: unless-stopped
+    ports:
+      - "7995:7995/udp"
+    environment:
+      RELAY_BIND: "${RELAY_BIND:-0.0.0.0:7995}"
+      RELAY_PASSWORD: "${RELAY_PASSWORD:-}"
+      RELAY_PASSWORD_FILE: "${RELAY_PASSWORD_FILE:-}"
+      RELAY_MAX_CLIENTS: "${RELAY_MAX_CLIENTS:-256}"
+      RELAY_MAX_PER_IP: "${RELAY_MAX_PER_IP:-16}"
+      RUST_LOG: "${RUST_LOG:-info}"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 64m
+    pids_limit: 64
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    stop_grace_period: 5s

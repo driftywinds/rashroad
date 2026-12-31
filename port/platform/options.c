@@ -125,9 +125,65 @@ static void load(void)
 static void save(void)
 {
     char path[1024];
+    char line[512];
+    char *keep = NULL;
+    size_t keep_len = 0, keep_cap = 0;
     FILE *f;
     int i;
-    if (!hle_path_private(SETTINGS_FILE, path, sizeof path) || (f = fopen(path, "w")) == NULL) {
+    if (!hle_path_private(SETTINGS_FILE, path, sizeof path)) {
+        hle_log("options: cannot write %s", SETTINGS_FILE);
+        return;
+    }
+    /* Lines of other owners of this file (the multiplayer chooser's net_* settings) are kept as they
+     * are: only this panel's keys, the button's place and the touch controls' lines are rewritten. */
+    if ((f = fopen(path, "rb")) != NULL) {
+        while (fgets(line, sizeof line, f)) {
+            char *eq = strchr(line, '=');
+            int owned = 0;
+            if (eq) {
+                size_t k = (size_t)(eq - line);
+                if (k == 6 && strncmp(line, "button", 6) == 0) {
+                    owned = 1;
+                }
+                for (i = 0; !owned && i < RR_OPT_COUNT; i++) {
+                    if (g_rows[i].key && strlen(g_rows[i].key) == k && strncmp(line, g_rows[i].key, k) == 0) {
+                        owned = 1;
+                    }
+                }
+                if (!owned && k < 64) {
+                    char key[64];
+                    memcpy(key, line, k);
+                    key[k] = 0;
+                    owned = rr_touch_owns_key(key);
+                }
+            }
+            if (owned) {
+                continue;
+            }
+            {
+                size_t n = strlen(line);
+                if (keep_len + n + 1 > keep_cap) {
+                    size_t want = (keep_len + n + 1) * 2 + 64;
+                    char *to = (char *)realloc(keep, want);
+                    if (!to) {
+                        free(keep);
+                        keep = NULL;
+                        keep_len = 0;
+                        fclose(f);
+                        hle_log("options: cannot keep the other settings in %s", SETTINGS_FILE);
+                        return;
+                    }
+                    keep = to;
+                    keep_cap = want;
+                }
+                memcpy(keep + keep_len, line, n + 1);
+                keep_len += n;
+            }
+        }
+        fclose(f);
+    }
+    if ((f = fopen(path, "w")) == NULL) {
+        free(keep);
         hle_log("options: cannot write %s", SETTINGS_FILE);
         return;
     }
@@ -140,7 +196,11 @@ static void save(void)
         fprintf(f, "button=%.4f %.4f\n", (double)g_px, (double)g_py);
     }
     rr_touch_write(f);
+    if (keep && keep_len) {
+        fputs(keep, f);
+    }
     fclose(f);
+    free(keep);
 }
 
 int rr_options_get(RrOption option)

@@ -12,6 +12,13 @@
     <!-- Gamepad rumble through SDL3. No storage permission: imports use the Storage Access Framework picker. -->
     <uses-permission android:name="android.permission.VIBRATE" />
 
+    <!-- Multiplayer (Mano-a-Mano): UDP sockets for LAN and relay play, and a multicast lock while a LAN
+         session is active so Wi-Fi multicast/broadcast packets (the game's LAN discovery) are not filtered. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+
     <application
         android:allowBackup="false"
         android:enableOnBackInvokedCallback="false"

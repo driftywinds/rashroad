@@ -290,6 +290,34 @@ void rr_android_export_saves(char *message, size_t cap)
     (*env)->DeleteLocalRef(env, activity);
 }
 
+/* ---- the Wi-Fi multicast lock for a LAN session (platform/net.c calls this on Android) ---------- */
+
+/* Called by platform/net.c when a LAN transport starts (1) or stops (0): RoadRashActivity.setLanActive.
+ * The activity holds a MulticastLock only while a LAN session is active. */
+void rr_android_set_lan_active(int active)
+{
+    JNIEnv *env = (JNIEnv *)SDL_GetAndroidJNIEnv();
+    jobject activity = (jobject)SDL_GetAndroidActivity();
+    jclass cls;
+    jmethodID method;
+    if (!env || !activity) {
+        return;
+    }
+    cls = (*env)->GetObjectClass(env, activity);
+    method = cls ? (*env)->GetMethodID(env, cls, "setLanActive", "(Z)V") : NULL;
+    if (method) {
+        (*env)->CallVoidMethod(env, activity, method, active ? JNI_TRUE : JNI_FALSE);
+    }
+    if ((*env)->ExceptionCheck(env)) {
+        (*env)->ExceptionDescribe(env);
+        (*env)->ExceptionClear(env);
+    }
+    if (cls) {
+        (*env)->DeleteLocalRef(env, cls);
+    }
+    (*env)->DeleteLocalRef(env, activity);
+}
+
 /* ---- JNI entry points for com.roadrash.port.RoadRashActivity ---------------------------- */
 
 JNIEXPORT void JNICALL Java_com_roadrash_port_RoadRashActivity_nativeSetPaths(

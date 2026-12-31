@@ -349,3 +349,17 @@ int rr_movie_tick(void)
 {
     return 0;
 }
+
+/* The debug console, the network transport and the OS clock are not part of these tests. */
+void rr_dbg_dialog_enter(void);
+void rr_dbg_dialog_leave(void);
+void rr_dbg_note_present(void);
+int rr_debug_console_active(void);
+void rr_net_stop(void);
+uint64_t os_mono_ns(void);
+void rr_dbg_dialog_enter(void) {}
+void rr_dbg_dialog_leave(void) {}
+void rr_dbg_note_present(void) {}
+int rr_debug_console_active(void) { return 0; }
+void rr_net_stop(void) {}
+uint64_t os_mono_ns(void) { return 0; }

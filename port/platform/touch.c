@@ -192,6 +192,18 @@ void rr_touch_read(const char *key, const char *value)
     }
 }
 
+/* 1 when key is one of the touch controls' own lines in the settings file. */
+int rr_touch_owns_key(const char *key)
+{
+    int i;
+    for (i = 0; key && i < BUTTONS; i++) {
+        if (strcmp(key, g_buttons[i].key) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 /* A little larger than drawn, so a thumb near the edge still counts. */
 int rr_touch_at(float x, float y)
 {

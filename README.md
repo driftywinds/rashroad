@@ -36,6 +36,18 @@ Tap the small dash gauge; drag it to move it.
 - **Touch controls**: move and resize every button.
 - **Export saves**: copies all saved games to `Download/Road Rash` (Android 10 or newer).
 
+## Multiplayer
+Mano-a-Mano > **TCP/IP** asks how to connect:
+- **Local network**: the game's own LAN play. All players must be on the same network.
+- **Online server**: play over the internet through a relay server. Enter its address, its password and your name;
+  the next page shows who is online. Continue, then **Host** or **Join** in the game's menu as on a LAN.
+
+Nobody has to open ports at home, except on the relay itself. There is no public relay: one of the players runs one,
+for example on a small VPS with Docker. [`relay/README.md`](relay/README.md) explains how. Use a password and play only
+with people you trust: the game's data is not encrypted. The modem, serial and IPX choices of the menu are not supported.
+
+This is new and has had little testing so far.
+
 ## How it works
 `RoadRash95.exe` was translated, instruction by instruction, into portable C. A small runtime supplies what the
 program expects from the processor and from Windows: memory, threads, graphics, sound, input, files and dialogs.
@@ -47,6 +59,7 @@ picture, sound and track, from the imported game files.
 | `port/generated/` | the program code translated to C |
 | `port/runtime/`, `port/hle/`, `port/platform/` | processor and memory runtime, Windows API replacement, SDL3 backend |
 | `port/recomp/src/` | the translator |
+| `relay/` | the multiplayer relay server (Rust, Docker) |
 | `port/android/` | Android project |
 | `port/tests/`, `port/tools/driver/` | tests and scripted game runs |
 | `re/binary/RoadRash95.exe/decomp/` | decompilation, for reference; not part of the build |

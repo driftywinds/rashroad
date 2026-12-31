@@ -2,7 +2,6 @@
 #include "k32_test.h"
 #include "../../platform/os.h"
 
-extern void hle_wsock32_WSAStartup(Cpu *);
 extern void hle_wsock32_WSACleanup(Cpu *);
 extern void hle_wsock32_WSAGetLastError(Cpu *);
 extern void hle_wsock32_socket(Cpu *);
@@ -64,11 +63,10 @@ static void test_fail_dlls(void)
 {
     uint32_t out = T_stack + 0x7000u;
     uint32_t s = T_stack + 0x7100u;
-    CHECK(T2(hle_wsock32_WSAStartup, 0x0202u, out) == 10091, "WSAStartup WSASYSNOTREADY");
-    CHECK(T0(hle_wsock32_WSAGetLastError) == 10091, "WSAGetLastError after WSAStartup");
+    /* networking works now and has its own tests (tests/net); here: calls before WSAStartup */
     CHECK(T3(hle_wsock32_socket, 2, 1, 0) == 0xffffffffu, "socket INVALID_SOCKET");
     CHECK(T0(hle_wsock32_WSAGetLastError) == 10093, "WSAGetLastError not initialised");
-    CHECK(T0(hle_wsock32_WSACleanup) == 10093, "WSACleanup not initialised");
+    CHECK(T0(hle_wsock32_WSACleanup) == 0xffffffffu, "WSACleanup not initialised");
     CHECK(T1(hle_wsock32_htons, 0x1234) == 0x3412, "htons");
     CHECK(T1(hle_wsock32_ntohs, 0x3412) == 0x1234, "ntohs");
     CHECK(T1(hle_wsock32_htonl, 0x12345678u) == 0x78563412u, "htonl");

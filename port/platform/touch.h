@@ -31,4 +31,6 @@ void rr_touch_edit_cancel(void); /* back to the layout at rr_touch_edit_begin */
 /* The lines of the settings file; buttons at their original place are not written. */
 void rr_touch_write(FILE *f);
 void rr_touch_read(const char *key, const char *value);
+/* 1 when key is one of the keys rr_touch_write / rr_touch_read use. */
+int rr_touch_owns_key(const char *key);
 #endif

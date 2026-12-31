@@ -1,0 +1,106 @@
+# Tests the relay and, on main, publishes its image to ghcr.io/<owner>/<repo>-relay (amd64 and arm64).
+name: Relay
+on:
+  push:
+    paths: ['relay/**', '.github/workflows/relay.yml']
+  pull_request:
+    paths: ['relay/**', '.github/workflows/relay.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  IMAGE: ghcr.io/${{ github.repository }}-relay
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: relay
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: relay
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo test --locked
+  docker:
+    needs: rust
+    strategy:
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-latest }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build image
+        run: >
+          docker build --tag roadrash-relay:ci
+          --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY"
+          --label "org.opencontainers.image.revision=$GITHUB_SHA" relay
+      - name: Start the container and wait until healthy
+        run: |
+          set -euo pipefail
+          docker run -d --name relay-ci \
+            -e RELAY_PASSWORD=ci-only-test-password \
+            roadrash-relay:ci
+          for attempt in $(seq 1 30); do
+            status="$(docker inspect --format '{{.State.Health.Status}}' relay-ci)"
+            echo "health: $status (attempt $attempt)"
+            if [ "$status" = "healthy" ]; then
+              logs="$(docker logs relay-ci 2>&1)"
+              printf '%s\n' "$logs"
+              printf '%s\n' "$logs" | grep -F 'relay listening' >/dev/null
+              echo "start line found in relay logs"
+              exit 0
+            fi
+            if [ "$status" = "unhealthy" ]; then break; fi
+            sleep 2
+          done
+          docker logs relay-ci
+          exit 1
+      - name: Stop the idle container and check it exits quickly and cleanly
+        run: |
+          set -euo pipefail
+          started=$(date +%s%N)
+          docker stop --time 10 relay-ci >/dev/null
+          ended=$(date +%s%N)
+          ms=$(( (ended - started) / 1000000 ))
+          echo "docker stop took ${ms} ms"
+          test "$ms" -lt 5000
+          code="$(docker inspect --format '{{.State.ExitCode}}' relay-ci)"
+          echo "container exit code: ${code}"
+          test "$code" = "0"
+      - name: Remove the container
+        if: always()
+        run: docker rm -f relay-ci || true
+      - name: Push the tested image
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: |
+          set -euo pipefail
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker tag roadrash-relay:ci "$IMAGE:$GITHUB_SHA-${{ matrix.arch }}"
+          docker push "$IMAGE:$GITHUB_SHA-${{ matrix.arch }}"
+  publish:
+    needs: docker
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      packages: write
+    steps:
+      - name: Join both architectures under one tag
+        run: |
+          set -euo pipefail
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker buildx imagetools create -t "$IMAGE:latest" -t "$IMAGE:$GITHUB_SHA" \
+            "$IMAGE:$GITHUB_SHA-amd64" "$IMAGE:$GITHUB_SHA-arm64"

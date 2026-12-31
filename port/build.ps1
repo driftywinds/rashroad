@@ -57,12 +57,9 @@ $results = $toBuild | ForEach-Object -Parallel {
 } -ThrottleLimit 8
 foreach ($r in $results) {
     if ($r.Code -ne 0) {
-        $parent = Split-Path $r.U -Parent
-        if ($parent -in @((Join-Path $PortRoot 'hle'), (Join-Path $PortRoot 'platform'))) {
-            Write-Warning "SKIPPED HLE compilation failed: $($r.U) (weak abort stubs remain)"
-            if (Test-Path $r.O) { Remove-Item $r.O -Force }
-            continue
-        }
+        # A failed HLE/platform unit is a hard error. It used to be skipped with a warning and
+        # the linker replaced its symbols by weak abort stubs, producing a binary that looked
+        # "built" but aborted at runtime. Never hide a compile error again.
         Write-Host $r.Err; throw "compile failed: $($r.U)"
     }
     $objs += $r.O
@@ -74,7 +71,9 @@ if (-not (Test-Path $wo) -or ((Get-Item $wo).LastWriteTime -lt (Get-Item $weak).
 $objs += $wo
 $exe = Join-Path $obj 'rrsim.exe'
 $log = Join-Path $build 'link.log'
-& $cc @('-O2','-Wl,--no-gc-sections','-o',$exe) @objs $sdlLib *> $log
+# platform/net*.c and hle/wsock32.c use Winsock, BCryptGenRandom and GetAdaptersAddresses.
+$netLibs = @('-lws2_32','-lbcrypt','-liphlpapi')
+& $cc @('-O2','-Wl,--no-gc-sections','-o',$exe) @objs $sdlLib @netLibs *> $log
 if ($LASTEXITCODE -ne 0) {
     # Generate weak abort stubs for every undefined symbol referenced from HLE/platform objects so the app still links and aborts by name.
     $dups = @(Select-String $log -Pattern 'duplicate symbol: ([A-Za-z_][A-Za-z0-9_]*)' -AllMatches | ForEach-Object { $_.Matches } | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
@@ -92,7 +91,7 @@ if ($LASTEXITCODE -ne 0) {
         }
         Set-Content $weak $sb -Encoding utf8NoBOM
         & $cc @($cfg + @('-c', $weak, '-o', $wo)); if ($LASTEXITCODE -ne 0) { throw 'weak stub compile failed' }
-        & $cc @('-O2','-Wl,--no-gc-sections','-o',$exe) @objs $sdlLib *> $log
+        & $cc @('-O2','-Wl,--no-gc-sections','-o',$exe) @objs $sdlLib @netLibs *> $log
     }
     if ($LASTEXITCODE -ne 0) { Get-Content $log -Tail 12; throw 'link failed' }
 }

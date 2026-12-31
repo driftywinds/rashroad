@@ -35,6 +35,8 @@ public class RoadRashActivity extends SDLActivity {
     private static volatile boolean sImportRunning = false;
     private static volatile boolean sGameStarted = false;
     private boolean mNativeReady = false;
+    /** Kept only while a LAN session is active (setLanActive from the native side); released in onDestroy too. */
+    private android.net.wifi.WifiManager.MulticastLock mMulticastLock = null;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -330,8 +332,49 @@ public class RoadRashActivity extends SDLActivity {
     @Override
     protected void onDestroy() {
         super.onDestroy(); // tells the game to quit and waits up to a second for it
+        setLanActive(false); // the game may be gone before it could release its own lock
         if (sGameStarted) {
             android.os.Process.killProcess(android.os.Process.myPid());
+        }
+    }
+
+    /**
+     * Called by android_app.c (JNI) when a LAN session starts and when it stops (rr_net_start with
+     * RR_NET_LAN / rr_net_stop). Wi-Fi multicast and broadcast packets, which the game's LAN
+     * discovery uses, are filtered out unless a MulticastLock is held; the lock is not reference
+     * counted so repeated calls are harmless. Runs on the calling (game) thread; synchronized
+     * because onDestroy releases the lock on the UI thread and the two may overlap.
+     */
+    @SuppressWarnings("unused")
+    public synchronized void setLanActive(final boolean active) {
+        if (!active) {
+            final android.net.wifi.WifiManager.MulticastLock lock = mMulticastLock;
+            mMulticastLock = null;
+            if (lock != null && lock.isHeld()) {
+                try {
+                    lock.release();
+                } catch (RuntimeException e) {
+                    Log.w(TAG, "multicast lock release failed", e);
+                }
+            }
+            return;
+        }
+        if (mMulticastLock != null && mMulticastLock.isHeld()) {
+            return;
+        }
+        try {
+            android.net.wifi.WifiManager wifi = (android.net.wifi.WifiManager)
+                    getApplicationContext().getSystemService(android.content.Context.WIFI_SERVICE);
+            if (wifi == null) {
+                return;
+            }
+            android.net.wifi.WifiManager.MulticastLock lock = wifi.createMulticastLock("roadrash-lan");
+            lock.setReferenceCounted(false);
+            lock.acquire();
+            mMulticastLock = lock;
+        } catch (RuntimeException e) {
+            // No Wi-Fi permission or no Wi-Fi hardware: LAN play still works where broadcasts arrive.
+            Log.w(TAG, "multicast lock acquire failed", e);
         }
     }
 

@@ -10,17 +10,19 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdarg.h>
+#include "../platform/debug_console.h"
 
 /* ------------------------------------------------------------------ logging */
 void hle_log(const char *fmt, ...)
 {
+    char line[1024];
     va_list ap;
     va_start(ap, fmt);
-    fputs("[hle] ", stderr);
-    vfprintf(stderr, fmt, ap);
-    fputc('\n', stderr);
+    vsnprintf(line, sizeof line, fmt, ap);
     va_end(ap);
+    fprintf(stderr, "[hle] %s\n", line);
     fflush(stderr);
+    rr_dbg_note_log(line);
 }
 
 _Noreturn void hle_abort(const char *fmt, ...)

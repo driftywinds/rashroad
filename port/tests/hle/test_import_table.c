@@ -58,3 +58,7 @@ int rr_modal_message(const char *title, const char *text, unsigned type)
     (void)title; (void)text; (void)type;
     return 0;
 }
+
+/* The debug console (platform/debug_console.c) is not part of these tests. */
+void rr_debug_console_start(void) {}
+void rr_dbg_note_log(const char *line) { (void)line; }

@@ -1,0 +1,15 @@
+[package]
+name = "roadrash-relay"
+version = "0.1.0"
+edition = "2021"
+description = "Relay server for Road Rash UDP multiplayer over the internet"
+publish = false
+
+[dependencies]
+getrandom = "0.4"
+hmac = "0.13"
+sha2 = "0.11"
+subtle = "2"
+tokio = { version = "1", features = ["net", "rt", "time", "signal", "macros"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }

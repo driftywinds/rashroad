@@ -1,0 +1,181 @@
+"""Two copies of the game race each other through a relay on this PC, without windows or sound.
+
+  py tools/net_race.py <name> [--delay ms] [--jitter ms] [--loss percent] [--host-quit s] [--join-quit s]
+                       [--limit s] [--relay-down s --relay-up s] [--tag build-tag]
+
+Needs a build (build.ps1) and relay/target/release/roadrash-relay.exe. Logs, a frame every 5 s and the relay's
+log go to recomp/logs/net/<name>/. All times count from the start of the run; the race starts after about 100 s.
+The menus are driven by tools/driver/net-host.txt and net-join.txt."""
+import argparse
+import heapq
+import os
+import random
+import socket
+import subprocess
+import threading
+import time
+
+PORT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.environ.get('ROADRASH_ROOT', os.path.dirname(PORT))
+RELAY = os.path.join(os.path.dirname(PORT), 'relay', 'target', 'release', 'roadrash-relay.exe')
+QUIET = 0x08000000 | 0x4000  # no window, below normal priority
+PASSWORD = 'labpass'
+
+
+class Proxy:
+    """UDP delay/jitter/loss proxy in front of the relay, one upstream socket per client address."""
+
+    def __init__(self, relay_port, delay_ms=0, jitter_ms=0, loss=0):
+        self.relay = ('127.0.0.1', relay_port)
+        self.delay = delay_ms / 1000.0
+        self.jitter = jitter_ms / 1000.0
+        self.loss = loss / 100.0
+        self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.sock.bind(('127.0.0.1', 0))
+        self.sock.setblocking(False)
+        self.port = self.sock.getsockname()[1]
+        self.up = {}      # client address -> upstream socket
+        self.down = {}    # upstream socket -> client address
+        self.q = []       # heap of (when, seq, sock, data, addr)
+        self.seq = 0
+        self.stop = False
+        self.sent = 0
+        self.dropped = 0
+        self.t = threading.Thread(target=self._run, daemon=True)
+        self.t.start()
+
+    def _up(self, addr):
+        u = self.up.get(addr)
+        if u is None:
+            u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            u.bind(('127.0.0.1', 0))
+            u.connect(self.relay)
+            u.setblocking(False)
+            self.up[addr] = u
+            self.down[u] = addr
+        return u
+
+    def _later(self, sock, data, addr):
+        self.seq += 1
+        heapq.heappush(self.q, (time.time() + self.delay + random.random() * self.jitter, self.seq, sock, data, addr))
+
+    def _run(self):
+        while not self.stop:
+            try:
+                data, addr = self.sock.recvfrom(4096)
+                if random.random() >= self.loss:
+                    self._later(self._up(addr), data, None)
+                else:
+                    self.dropped += 1
+            except OSError:
+                pass
+            for u in list(self.up.values()):
+                try:
+                    data = u.recv(4096)
+                    if random.random() >= self.loss:
+                        heapq.heappush(self.q, (time.time() + self.delay + random.random() * self.jitter, self.seq, u, data, self.down[u]))
+                        self.seq += 1
+                    else:
+                        self.dropped += 1
+                except OSError:
+                    pass
+            now = time.time()
+            while self.q and self.q[0][0] <= now:
+                _, _, sock, data, addr = heapq.heappop(self.q)
+                try:
+                    if addr is None:
+                        sock.send(data)
+                    else:
+                        self.sock.sendto(data, addr)
+                    self.sent += 1
+                except OSError:
+                    pass
+            time.sleep(0.001)
+
+    def close(self):
+        self.stop = True
+        for u in self.up.values():
+            u.close()
+        self.sock.close()
+
+
+def free_port():
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        s.bind(('127.0.0.1', 0))
+        return s.getsockname()[1]
+
+
+def start_relay(port, out):
+    env = dict(os.environ, RELAY_BIND='127.0.0.1:%d' % port, RELAY_PASSWORD=PASSWORD, RUST_LOG='info')
+    return subprocess.Popen([RELAY], env=env, stdout=open(os.path.join(out, 'relay.log'), 'ab'),
+                            stderr=subprocess.STDOUT, creationflags=QUIET)
+
+
+def start_game(name, script, quit_s, port, out, tag):
+    folder = os.path.join(out, name)
+    for sub in ('prefs', 'frames'):
+        os.makedirs(os.path.join(folder, sub), exist_ok=True)
+    # events run in file order, so what comes after the quit has to go
+    lines = [x.strip() for x in open(os.path.join(PORT, 'tools', 'driver', script)) if x.strip()]
+    lines = [x for x in lines if int(x.split()[0]) < quit_s * 1000] + ['%d quit' % (quit_s * 1000)]
+    path = os.path.join(folder, 'script.txt')
+    with open(path, 'w') as f:
+        f.write('\n'.join(lines) + '\n')
+    env = dict(os.environ, RR_VIDEO_HEADLESS='1', RR_AUDIO_SILENT='1', RR_VIDEO_STATS='1', RR_LOG_NET='1',
+               RR_NET='relay:127.0.0.1:%d,%s' % (port, PASSWORD), RR_NET_NAME=name, ROADRASH_ROOT=ROOT,
+               ROADRASH_PREFS=os.path.join(folder, 'prefs'), RR_INPUT_SCRIPT=path,
+               RR_VIDEO_DUMP_DIR=os.path.join(folder, 'frames'), RR_VIDEO_DUMP_INTERVAL_MS='5000')
+    env['PATH'] = os.path.join(PORT, 'third_party', 'SDL3-3.4.22', 'SDL3-3.4.22', 'lib', 'x64') + ';' + env['PATH']
+    exe = os.path.join(PORT, 'recomp', 'build' + ('-' + tag if tag else ''), 'obj', 'rrsim.exe')
+    return subprocess.Popen([exe, os.path.join(ROOT, 'RoadRash95.exe')], env=env, cwd=PORT, stdin=subprocess.DEVNULL,
+                            stdout=subprocess.DEVNULL, stderr=open(os.path.join(folder, 'log.txt'), 'wb'),
+                            creationflags=QUIET)
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument('name')
+    for flag, default in (('delay', 0), ('jitter', 0), ('loss', 0), ('host-quit', 200), ('join-quit', 215),
+                          ('limit', 300), ('relay-down', 0), ('relay-up', 0)):
+        p.add_argument('--' + flag, type=float, default=default)
+    p.add_argument('--tag', default='')
+    a = p.parse_args()
+    out = os.path.join(PORT, 'recomp', 'logs', 'net', a.name)
+    os.makedirs(out, exist_ok=True)
+    port = free_port()
+    relay = start_relay(port, out)
+    time.sleep(1)
+    proxy = Proxy(port, a.delay, a.jitter, a.loss)
+    begin = time.time()
+    games = {'Alice': start_game('Alice', 'net-host.txt', a.host_quit, proxy.port, out, a.tag)}
+    done = {}
+    down = up = False
+    try:
+        while time.time() - begin < a.limit and len(done) < 2:
+            t = time.time() - begin
+            if t > 15 and 'Bob' not in games:
+                games['Bob'] = start_game('Bob', 'net-join.txt', a.join_quit, proxy.port, out, a.tag)
+            if a.relay_down and t > a.relay_down and not down:
+                relay.kill()
+                down = True
+            if a.relay_up and t > a.relay_up and not up:
+                relay = start_relay(port, out)
+                up = True
+            for name, game in games.items():
+                if name not in done and game.poll() is not None:
+                    done[name] = game.returncode
+                    print('%s ended after %.1f s, exit code %d' % (name, t, game.returncode))
+            time.sleep(0.2)
+    finally:
+        for name, game in games.items():
+            if game.poll() is None:
+                print(name, 'did not end within the limit')
+                game.kill()
+        relay.kill()
+        proxy.close()
+    print('datagrams passed on: %d, lost on purpose: %d; see %s' % (proxy.sent, proxy.dropped, out))
+    return 0 if len(done) == 2 and not any(done.values()) else 1
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

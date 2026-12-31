@@ -1,0 +1,12 @@
+# Only Cargo.toml, Cargo.lock and src/ are needed to build the binary.
+target
+.env
+.git
+.github
+tests
+README.md
+PROTOCOL.md
+compose.yaml
+Dockerfile
+.dockerignore
+.gitignore

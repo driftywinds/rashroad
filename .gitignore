@@ -5,6 +5,7 @@
 !/.github/
 !/README.md
 !/port/
+!/relay/
 !/re/
 /re/*
 !/re/docs/
@@ -25,6 +26,8 @@ keystore.properties
 
 # build output, tools and downloads
 /port/recomp/build*/
+/port/recomp/logs/
+/port/recomp/player*/
 /port/recomp/.venv/
 /port/cache/
 /port/tools/llvm-mingw/

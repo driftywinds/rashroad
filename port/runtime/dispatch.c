@@ -83,6 +83,52 @@ void rr_lock_init(void)
 static atomic_int g_lock_waiting;
 static atomic_uint g_lock_taken;
 static uint64_t g_slice_start; /* written by the lock holder */
+/* Debug console (platform/debug_console.c): who holds the guest lock and since when. Diagnostics only. */
+static _Atomic uint64_t g_owner_tid, g_owner_since_ns;
+static uint64_t lock_clock_ns(void);
+
+static uint64_t owner_tid(void)
+{
+#ifdef _WIN32
+    return (uint64_t)GetCurrentThreadId();
+#else
+    return (uint64_t)(uintptr_t)pthread_self();
+#endif
+}
+
+typedef struct {
+    unsigned long owner;
+    int recursion;
+    int lock_count;
+    unsigned long long held_ns;
+} RrLockInfo;
+
+void rr_lock_info(RrLockInfo *o)
+{
+    if (!o) {
+        return;
+    }
+    memset(o, 0, sizeof *o);
+#ifdef _WIN32
+    o->lock_count = g_lock.LockCount;
+    o->recursion = g_lock.RecursionCount;
+    o->owner = (unsigned long)(ULONG_PTR)g_lock.OwningThread;
+#endif
+    if (!o->owner) {
+        uint64_t t = atomic_load(&g_owner_tid);
+        if (t) {
+            o->owner = (unsigned long)t;
+            o->recursion = 1;
+        }
+    }
+    {
+        uint64_t since = atomic_load(&g_owner_since_ns);
+        if (since) {
+            uint64_t now = lock_clock_ns();
+            o->held_ns = now > since ? now - since : 0;
+        }
+    }
+}
 
 static uint64_t lock_clock_ns(void)
 {
@@ -118,6 +164,8 @@ static void lock_platform_enter(int outer)
         atomic_fetch_sub(&g_lock_waiting, 1);
         atomic_fetch_add(&g_lock_taken, 1u);
         g_slice_start = lock_clock_ns();
+        atomic_store(&g_owner_tid, owner_tid());
+        atomic_store(&g_owner_since_ns, g_slice_start);
     }
 }
 
@@ -148,6 +196,10 @@ void rr_unlock(void)
         rr_abort("guest lock: rr_unlock without matching rr_lock");
     }
     t_lock_depth--;
+    if (t_lock_depth == 0) {
+        atomic_store(&g_owner_tid, 0);
+        atomic_store(&g_owner_since_ns, 0);
+    }
     lock_platform_leave();
 }
 
@@ -168,6 +220,10 @@ void rr_enter_blocking(void)
     for (i = 0; i < depth; i++) {
         lock_platform_leave();
     }
+    if (depth > 0) { /* fully released for the wait */
+        atomic_store(&g_owner_tid, 0);
+        atomic_store(&g_owner_since_ns, 0);
+    }
 }
 
 void rr_leave_blocking(void)
@@ -184,6 +240,10 @@ void rr_leave_blocking(void)
     }
     for (i = 0; i < depth; i++) {
         lock_platform_enter(i == 0);
+    }
+    if (depth > 0) {
+        atomic_store(&g_owner_since_ns, lock_clock_ns());
+        atomic_store(&g_owner_tid, owner_tid());
     }
     t_lock_depth = depth;
 }
@@ -232,6 +292,8 @@ static void lock_yield(Cpu *c)
     for (i = 0; i < depth; i++) {
         lock_platform_enter(i == 0);
     }
+    atomic_store(&g_owner_since_ns, lock_clock_ns());
+    atomic_store(&g_owner_tid, owner_tid());
     t_lock_depth = depth;
 }
 

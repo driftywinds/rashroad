@@ -6,12 +6,14 @@
  * Build with -DRR_HLE_NO_SDL for a headless-only stub (unit tests, servers).
  */
 #include "video.h"
+#include "debug_console.h"
 #include "touch.h"
 #include "options.h"
 #include "style.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stdatomic.h>
 
 #ifndef RR_HLE_NO_SDL
 #include <SDL3/SDL.h>
@@ -34,6 +36,109 @@ static int v_qn;
 static uint8_t v_keys[256];
 static int v_mx;
 static int v_my;
+#ifndef RR_HLE_NO_SDL
+static void push_event(const RrVideoEvent *ev);
+#endif
+
+/* ---- debug console input (platform/debug_console.c): queued by its thread, applied here on the
+ * game's thread in rr_video_pump, through the same event queue the RR_INPUT_SCRIPT uses ---- */
+enum { DBG_KEYDOWN, DBG_KEYUP, DBG_MOUSEMOVE, DBG_MOUSEDOWN, DBG_MOUSEUP, DBG_CHAR, DBG_QUIT };
+typedef struct { int kind, a, b; } DbgQueued;
+#define DBG_Q 256
+static DbgQueued g_dbgq[DBG_Q];
+static int g_dbgq_rd, g_dbgq_wr;
+static _Atomic int g_dbgq_lock;
+static void dbgq_lock(void)
+{
+    while (atomic_exchange_explicit(&g_dbgq_lock, 1, memory_order_acquire)) {
+    }
+}
+static void dbgq_unlock(void)
+{
+    atomic_store_explicit(&g_dbgq_lock, 0, memory_order_release);
+}
+
+static void dbg_push(int kind, int a, int b)
+{
+    if (!rr_debug_console_active()) {
+        return;
+    }
+    dbgq_lock();
+    if (g_dbgq_wr - g_dbgq_rd < DBG_Q) {
+        g_dbgq[g_dbgq_wr % DBG_Q].kind = kind;
+        g_dbgq[g_dbgq_wr % DBG_Q].a = a;
+        g_dbgq[g_dbgq_wr % DBG_Q].b = b;
+        g_dbgq_wr++;
+    }
+    dbgq_unlock();
+}
+
+void rr_dbg_input_key(int vk, int down) { dbg_push(down ? DBG_KEYDOWN : DBG_KEYUP, vk, 0); }
+void rr_dbg_input_mouse(int kind, int x, int y, int button)
+{
+    dbg_push(kind == 0 ? DBG_MOUSEMOVE : kind == 1 ? DBG_MOUSEDOWN : DBG_MOUSEUP, kind == 0 ? x : button, y);
+}
+void rr_dbg_input_char(int ch) { dbg_push(DBG_CHAR, ch & 0xff, 0); }
+void rr_dbg_input_quit(void) { dbg_push(DBG_QUIT, 0, 0); }
+
+#ifndef RR_HLE_NO_SDL
+/* Applies the console input; called from rr_video_pump on the game's thread. */
+static void dbg_input_drain(void)
+{
+    DbgQueued ev;
+    int have;
+    do {
+        have = 0;
+        dbgq_lock();
+        if (g_dbgq_rd < g_dbgq_wr) {
+            ev = g_dbgq[g_dbgq_rd % DBG_Q];
+            g_dbgq_rd++;
+            have = 1;
+        }
+        dbgq_unlock();
+        if (have) {
+            RrVideoEvent e;
+            memset(&e, 0, sizeof e);
+            switch (ev.kind) {
+            case DBG_KEYDOWN:
+            case DBG_KEYUP:
+                v_keys[ev.a & 0xff] = (uint8_t)(ev.kind == DBG_KEYDOWN);
+                e.type = ev.kind == DBG_KEYDOWN ? RR_VEVT_KEYDOWN : RR_VEVT_KEYUP;
+                e.key = ev.a & 0xff;
+                push_event(&e);
+                break;
+            case DBG_MOUSEMOVE:
+                v_mx = ev.a;
+                v_my = ev.b;
+                e.type = RR_VEVT_MOUSEMOVE;
+                e.x = ev.a;
+                e.y = ev.b;
+                push_event(&e);
+                break;
+            case DBG_MOUSEDOWN:
+            case DBG_MOUSEUP:
+                e.type = ev.kind == DBG_MOUSEDOWN ? RR_VEVT_MOUSEDOWN : RR_VEVT_MOUSEUP;
+                e.button = ev.a;
+                e.x = v_mx;
+                e.y = v_my;
+                push_event(&e);
+                break;
+            case DBG_CHAR:
+                e.type = RR_VEVT_CHAR;
+                e.key = ev.a;
+                push_event(&e);
+                break;
+            case DBG_QUIT:
+                e.type = RR_VEVT_QUIT;
+                push_event(&e);
+                break;
+            default:
+                break;
+            }
+        }
+    } while (have);
+}
+#endif
 
 #ifndef RR_HLE_NO_SDL
 static SDL_Window *v_window;
@@ -63,6 +168,7 @@ static size_t v_seen_n;
 void rr_script_note_text(const char *s, int n)
 {
     int i;
+    rr_dbg_note_text(s, n);
     if (v_nscript == 0) {
         return;
     }
@@ -1010,8 +1116,10 @@ static void script_app(const char *what)
 void rr_video_pump(void)
 {
     SDL_Event e;
+    rr_dbg_note_pump();
     dump_tick();
     vscript_tick();
+    dbg_input_drain();
     if (!v_window) {
         return;
     }
@@ -1298,6 +1406,7 @@ int rr_video_present(const uint8_t *pixels, int w, int h, int pitch, int fmt)
             }
         }
     }
+    rr_dbg_note_present();
     if (!v_headless) {
 #ifndef RR_HLE_NO_SDL
         rr_video_refresh();
@@ -1483,6 +1592,15 @@ int rr_video_options_hold(void)
 {
 #ifndef RR_HLE_NO_SDL
     return v_in_race && rr_video_options_open();
+#else
+    return 0;
+#endif
+}
+
+int rr_dbg_video_in_race(void)
+{
+#ifndef RR_HLE_NO_SDL
+    return v_in_race;
 #else
     return 0;
 #endif

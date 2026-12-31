@@ -7,6 +7,7 @@
 
 void rr_dispatch_finalize(void);
 void rr_dispatch_reset(void);
+_Noreturn void rr_abort(const char *fmt, ...);
 
 #define WAIT_OBJECT_0 0u
 #define WAIT_TIMEOUT 258u
@@ -443,8 +444,46 @@ void hle_kernel32_SetUnhandledExceptionFilter(Cpu *c)
 
 void hle_kernel32_UnhandledExceptionFilter(Cpu *c)
 {
-    hle_abort("UnhandledExceptionFilter reached (no SEH emulation): info=%08x",
-              (unsigned)karg(c, 0));
+    uint32_t info = karg(c, 0);
+    /* Diagnostics for a guest exception that reaches the game's top-level filter (usually called by
+     * the CRT after an unhandled exception): the record and the context say what was raised and where. */
+    if (info && HLE_GUEST_OK(info, 8)) {
+        uint32_t rec = rd32(info), ctx = rd32(info + 4);
+        if (rec && HLE_GUEST_OK(rec, 0x14 + 4 * 15)) {
+            hle_log("UnhandledExceptionFilter: ExceptionCode=%08x flags=%08x ExceptionAddress=%08x nparams=%u",
+                    (unsigned)rd32(rec), (unsigned)rd32(rec + 4), (unsigned)rd32(rec + 0xc), (unsigned)rd32(rec + 0x10));
+            hle_log("  params: %08x %08x %08x %08x", (unsigned)rd32(rec + 0x14), (unsigned)rd32(rec + 0x18),
+                    (unsigned)rd32(rec + 0x1c), (unsigned)rd32(rec + 0x20));
+        }
+        if (ctx && HLE_GUEST_OK(ctx, 0xcc)) {
+            uint32_t esp = rd32(ctx + 0xc4);
+            int k;
+            hle_log("  context: eip=%08x esp=%08x ebp=%08x eflags=%08x eax=%08x ebx=%08x ecx=%08x edx=%08x esi=%08x edi=%08x",
+                    (unsigned)rd32(ctx + 0xb8), (unsigned)rd32(ctx + 0xc4), (unsigned)rd32(ctx + 0xb4),
+                    (unsigned)rd32(ctx + 0xc0), (unsigned)rd32(ctx + 0xb0), (unsigned)rd32(ctx + 0xa4),
+                    (unsigned)rd32(ctx + 0xac), (unsigned)rd32(ctx + 0xa8), (unsigned)rd32(ctx + 0xa0), (unsigned)rd32(ctx + 0x9c));
+            if (esp && HLE_GUEST_OK(esp, 64)) {
+                hle_log("  guest stack at esp: %08x %08x %08x %08x %08x %08x %08x %08x", (unsigned)rd32(esp),
+                        (unsigned)rd32(esp + 4), (unsigned)rd32(esp + 8), (unsigned)rd32(esp + 12), (unsigned)rd32(esp + 16),
+                        (unsigned)rd32(esp + 20), (unsigned)rd32(esp + 24), (unsigned)rd32(esp + 28));
+            }
+            {
+                uint32_t ebp = rd32(ctx + 0xb4);
+                int fr;
+                for (fr = 0; fr < 20 && ebp >= 0x10000u && HLE_GUEST_OK(ebp, 8); fr++) {
+                    uint32_t next = rd32(ebp), ret = rd32(ebp + 4);
+                    hle_log("  ebp frame %d: at=%08x saved=%08x ret=%08x", fr, (unsigned)ebp, (unsigned)next, (unsigned)ret);
+                    if (next <= ebp) {
+                        break;
+                    }
+                    ebp = next;
+                }
+            }
+            (void)k;
+        }
+    }
+    rr_abort("UnhandledExceptionFilter reached (no SEH emulation): info=%08x",
+             (unsigned)info);
 }
 
 void hle_kernel32_RaiseException(Cpu *c)

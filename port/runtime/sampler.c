@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "../platform/debug_console.h"
 #ifdef _WIN32
 #include <windows.h>
 #if defined(__aarch64__) || defined(_M_ARM64)
@@ -26,6 +27,7 @@ static void nap(int ms)
 #endif
 
 static Cpu *main_cpu;
+static Cpu *dbg_main; /* the main guest Cpu, also without RR_SAMPLE_MS (debug console) */
 static int period_ms;
 
 /* Guest threads other than the main one, for RR_SAMPLE_MS. */
@@ -176,6 +178,10 @@ static DWORD WINAPI watcher(LPVOID arg)
 
 void rr_sampler_start(Cpu *c)
 {
+    if (!dbg_main) {
+        dbg_main = c;
+    }
+    rr_debug_console_start();
 #ifdef _WIN32
     {
         static int watching;
@@ -204,4 +210,45 @@ void rr_sampler_start(Cpu *c)
     pthread_create(&t, NULL, sampler, NULL);
 #endif
 }
+}
+
+int rr_dbg_cpus(void **out, uint32_t *tops, int max)
+{
+    int n = 0, i;
+    if (!out || !tops || max <= 0) {
+        return 0;
+    }
+    if (dbg_main) {
+        out[0] = dbg_main;
+        tops[0] = 0x1bffff00u;
+        n = 1;
+    }
+    for (i = 0; i < SAMPLE_THREADS && n < max; i++) {
+        if (g_other[i].cpu) {
+            out[n] = g_other[i].cpu;
+            tops[n] = g_other[i].top;
+            n++;
+        }
+    }
+    return n;
+}
+
+/* out[0] = current guest eip, then the return addresses found on the guest stack (sampler's scan). */
+int rr_dbg_guest_stack(const void *cpu_p, uint32_t top, uint32_t *out, int max)
+{
+    const Cpu *c = (const Cpu *)cpu_p;
+    uint32_t sp;
+    int i, cnt = 1;
+    if (!c || !out || max <= 0) {
+        return 0;
+    }
+    out[0] = c->eip;
+    sp = c->gpr[4];
+    for (i = 0; i < 1500 && cnt < max && sp + 4u * (uint32_t)i < top; i++) {
+        uint32_t v = rd32(sp + 4u * (uint32_t)i);
+        if (is_return_address(v)) {
+            out[cnt++] = v;
+        }
+    }
+    return cnt;
 }

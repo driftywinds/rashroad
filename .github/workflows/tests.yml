@@ -12,3 +12,4 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: bash port/tests/hle/run_k32_linux.sh
+      - run: bash port/tests/net/run_linux.sh
