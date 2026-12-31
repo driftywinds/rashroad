@@ -1,4 +1,4 @@
-# Status (2026-12-31, after v1.2.5)
+# Status (2026-12-31, v1.3.0)
 
 "Checked" means seen in a scripted run or a test on Windows x64. Older notes in `docs/hle/` describe
 earlier states; where they disagree, this file is current.
@@ -50,7 +50,7 @@ earlier states; where they disagree, this file is current.
   editor, the options panel, and the "game only / with video clips" choice at the first import.
 - Clips on a phone, including "Add the video clips?" for game files imported earlier; skipping with a gamepad.
 - Buying a bike.
-- Multiplayer: two PCs on a real LAN, a relay on a real server, more than two players, a race to the finish and a
+- Multiplayer: two PCs on a real LAN, more than two players, a race to the finish and a
   second race, and everything about it on Android.
 - The gamepad and touch paths of the port's own dialogs.
 
@@ -155,6 +155,7 @@ relay of `relay/PROTOCOL.md`, a virtual LAN 10.77.x.y). `hle/net_dialog.c` asks 
 - The same with 80 to 110 ms of delay each way and 2 % loss.
 - After a fall the game sends the bike (record type 1) and the rider on foot (type 2) separately, and the gap on the
   other screen counts to the bike. The two screens then show different gaps. The data arrives unchanged.
+- The same through a relay in Docker on a server on the internet, about 60 ms away: 60 fps, no lost connection.
 - The relay gone for 1.5 s: both copies rejoin with their old addresses and the race goes on. Gone for 5 s: the game gives
   up by itself ("Remote party disconnected"), one player races on, the other is back in the lobby.
 - `tools/net_race.py` repeats these runs without a window. `play2.ps1` starts a relay and two windows to play in.

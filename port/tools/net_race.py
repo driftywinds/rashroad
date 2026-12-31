@@ -2,6 +2,7 @@
 
   py tools/net_race.py <name> [--delay ms] [--jitter ms] [--loss percent] [--host-quit s] [--join-quit s]
                        [--limit s] [--relay-down s --relay-up s] [--tag build-tag]
+                       [--server host:port[,password]]  (use a running relay; no delay, loss or relay-down then)
 
 Needs a build (build.ps1) and relay/target/release/roadrash-relay.exe. Logs, a frame every 5 s and the relay's
 log go to recomp/logs/net/<name>/. All times count from the start of the run; the race starts after about 100 s.
@@ -111,7 +112,7 @@ def start_relay(port, out):
                             stderr=subprocess.STDOUT, creationflags=QUIET)
 
 
-def start_game(name, script, quit_s, port, out, tag):
+def start_game(name, script, quit_s, relay, out, tag):
     folder = os.path.join(out, name)
     for sub in ('prefs', 'frames'):
         os.makedirs(os.path.join(folder, sub), exist_ok=True)
@@ -122,7 +123,7 @@ def start_game(name, script, quit_s, port, out, tag):
     with open(path, 'w') as f:
         f.write('\n'.join(lines) + '\n')
     env = dict(os.environ, RR_VIDEO_HEADLESS='1', RR_AUDIO_SILENT='1', RR_VIDEO_STATS='1', RR_LOG_NET='1',
-               RR_NET='relay:127.0.0.1:%d,%s' % (port, PASSWORD), RR_NET_NAME=name, ROADRASH_ROOT=ROOT,
+               RR_NET='relay:' + relay, RR_NET_NAME=name, ROADRASH_ROOT=ROOT,
                ROADRASH_PREFS=os.path.join(folder, 'prefs'), RR_INPUT_SCRIPT=path,
                RR_VIDEO_DUMP_DIR=os.path.join(folder, 'frames'), RR_VIDEO_DUMP_INTERVAL_MS='5000')
     env['PATH'] = os.path.join(PORT, 'third_party', 'SDL3-3.4.22', 'SDL3-3.4.22', 'lib', 'x64') + ';' + env['PATH']
@@ -139,26 +140,31 @@ def main():
                           ('limit', 300), ('relay-down', 0), ('relay-up', 0)):
         p.add_argument('--' + flag, type=float, default=default)
     p.add_argument('--tag', default='')
+    p.add_argument('--server', default='')
     a = p.parse_args()
     out = os.path.join(PORT, 'recomp', 'logs', 'net', a.name)
     os.makedirs(out, exist_ok=True)
-    port = free_port()
-    relay = start_relay(port, out)
-    time.sleep(1)
-    proxy = Proxy(port, a.delay, a.jitter, a.loss)
+    relay = proxy = None
+    server = a.server
+    if not server:
+        port = free_port()
+        relay = start_relay(port, out)
+        time.sleep(1)
+        proxy = Proxy(port, a.delay, a.jitter, a.loss)
+        server = '127.0.0.1:%d,%s' % (proxy.port, PASSWORD)
     begin = time.time()
-    games = {'Alice': start_game('Alice', 'net-host.txt', a.host_quit, proxy.port, out, a.tag)}
+    games = {'Alice': start_game('Alice', 'net-host.txt', a.host_quit, server, out, a.tag)}
     done = {}
     down = up = False
     try:
         while time.time() - begin < a.limit and len(done) < 2:
             t = time.time() - begin
             if t > 15 and 'Bob' not in games:
-                games['Bob'] = start_game('Bob', 'net-join.txt', a.join_quit, proxy.port, out, a.tag)
-            if a.relay_down and t > a.relay_down and not down:
+                games['Bob'] = start_game('Bob', 'net-join.txt', a.join_quit, server, out, a.tag)
+            if relay and a.relay_down and t > a.relay_down and not down:
                 relay.kill()
                 down = True
-            if a.relay_up and t > a.relay_up and not up:
+            if relay and a.relay_up and t > a.relay_up and not up:
                 relay = start_relay(port, out)
                 up = True
             for name, game in games.items():
@@ -171,9 +177,12 @@ def main():
             if game.poll() is None:
                 print(name, 'did not end within the limit')
                 game.kill()
-        relay.kill()
-        proxy.close()
-    print('datagrams passed on: %d, lost on purpose: %d; see %s' % (proxy.sent, proxy.dropped, out))
+        if relay:
+            relay.kill()
+            proxy.close()
+    if proxy:
+        print('datagrams passed on: %d, lost on purpose: %d' % (proxy.sent, proxy.dropped))
+    print('see', out)
     return 0 if len(done) == 2 and not any(done.values()) else 1
 
 
