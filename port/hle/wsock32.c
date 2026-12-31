@@ -7,6 +7,7 @@
  * stops, socket, bind, connect and the first send/receive of a socket are always logged. */
 #include "hle.h"
 #include "api.h"
+#include "net_dialog.h"
 #include "net_filter.h"
 #include "../platform/net.h"
 #include <stdio.h>
@@ -236,10 +237,43 @@ int rr_wsock32_env_choose(void)
 }
 
 /* Weak default of the network chooser (hle/net_dialog.c has the strong one: the multiplayer dialog):
- * the scripted chooser above. May block: the caller releases the guest lock around it. */
+ * the scripted chooser above. May block: the caller releases the guest lock around it. Called for every
+ * WSAStartup, so it keeps a transport that is already running. */
 __attribute__((weak)) int rr_net_choose(void)
 {
-    return rr_wsock32_env_choose();
+    return rr_net_mode() != RR_NET_OFF ? 1 : rr_wsock32_env_choose();
+}
+
+__attribute__((weak)) void rr_net_hint(RrNetHint hint)
+{
+    (void)hint;
+}
+
+/* The transport was started, or started again: its kind and name, and no sockets of an earlier one. */
+void rr_wsock32_transport_changed(void)
+{
+    const char *nm = rr_net_name();
+    const char *lg = getenv("RR_LOG_NET");
+    int i;
+    /* the name is the one the transport was started with, whoever started it */
+    if (!nm || !nm[0]) {
+        nm = "RoadRash";
+    }
+    set_player_name(nm);
+    snprintf(g_host_name, sizeof g_host_name, "%s", nm);
+    g_log_packets = lg && strcmp(lg, "1") == 0;
+    g_wsa_mode = rr_net_mode();
+    for (i = 0; i < WSA_HANDLES; i++) {
+        if (g_socks[i].used && g_socks[i].fd >= 0) {
+            rr_net_close(g_socks[i].fd);
+        }
+        g_socks[i].used = 0;
+        g_socks[i].fd = -1;
+        g_socks[i].rx_len = -1;
+    }
+    if (g_wsa_mode == RR_NET_OFF) {
+        __atomic_store_n(&g_wsa_refs, 0, __ATOMIC_RELEASE);
+    }
 }
 
 static void fill_wsadata(uint32_t wsadata, uint16_t version)
@@ -273,9 +307,8 @@ void hle_wsock32_WSAStartup(Cpu *c)
         return;
     }
     if (!wsa_ready()) {
-        int ok = 1, i;
+        int ok = 1;
         RrNetMode mode = rr_net_mode();
-        const char *nm;
         if (mode == RR_NET_OFF) {
             /* no network is active: ask the chooser. A replacement chooser (the menu dialog) starts
              * the transport with rr_net_start and returns 1; it need not touch any wsock32 state.
@@ -289,23 +322,7 @@ void hle_wsock32_WSAStartup(Cpu *c)
             hle_ret(c, wsa_set(WSASYSNOTREADY), 2);
             return;
         }
-        /* the name is the one the transport was started with, whoever started it */
-        nm = rr_net_name();
-        if (!nm || !nm[0]) {
-            nm = "RoadRash";
-        }
-        set_player_name(nm);
-        snprintf(g_host_name, sizeof g_host_name, "%s", nm);
-        {
-            const char *lg = getenv("RR_LOG_NET");
-            g_log_packets = lg && strcmp(lg, "1") == 0;
-        }
-        g_wsa_mode = mode;
-        for (i = 0; i < WSA_HANDLES; i++) {
-            g_socks[i].used = 0;
-            g_socks[i].fd = -1;
-            g_socks[i].rx_len = -1;
-        }
+        rr_wsock32_transport_changed();
         fill_wsadata(wsadata, 0x0101);
         hle_log("wsock32: WSAStartup(%04x) -> %s transport", (unsigned)ver,
                 g_wsa_mode == RR_NET_RELAY ? "RELAY" : "LAN");
@@ -341,7 +358,19 @@ void hle_wsock32_WSAStartup(Cpu *c)
         hle_ret(c, 0, 2);
         return;
     }
-    /* another thread already started: count it */
+    /* The player picked TCP/IP again (0x457180, the only caller): the dialog may change the server or the
+     * name. Without a dialog the running transport stays. */
+    {
+        int ok;
+        hle_wait_begin();
+        ok = rr_net_choose();
+        hle_wait_end();
+        rr_wsock32_transport_changed();
+        if (!ok || !wsa_ready()) {
+            hle_ret(c, wsa_set(WSASYSNOTREADY), 2);
+            return;
+        }
+    }
     __atomic_add_fetch(&g_wsa_refs, 1, __ATOMIC_ACQ_REL);
     fill_wsadata(wsadata, 0x0101);
     hle_log("wsock32: WSAStartup(%04x) again, references %d", (unsigned)ver, g_wsa_refs);
@@ -507,6 +536,9 @@ void hle_wsock32_bind(Cpu *c)
         return;
     }
     g_socks[i].bound = 1;
+    if (port == 6996) {
+        rr_net_hint(RR_HINT_HOSTING); /* the host listens for joiners */
+    }
     g_wsa_error = 0;
     {
         uint32_t lip = 0;
@@ -556,6 +588,10 @@ void hle_wsock32_closesocket(Cpu *c)
         hle_log("wsock32: closesocket(%d)", i);
     }
     __atomic_store_n(&g_socks[i].used, 0, __ATOMIC_RELEASE);
+    if (g_socks[i].connected && g_socks[i].sent && !g_socks[i].recvd) {
+        hle_log("wsock32: socket %d never got an answer", i);
+        rr_net_hint(RR_HINT_NO_ANSWER);
+    }
     if (g_socks[i].fd >= 0) {
         rr_net_close(g_socks[i].fd);
     }
@@ -797,6 +833,9 @@ static int do_recv(Cpu *c, int want_src)
     }
     if (want_src) {
         write_sockaddr(sa, slen, ip, port);
+    }
+    if (g_socks[i].connected && !g_socks[i].recvd) {
+        rr_net_hint(RR_HINT_CONNECTED);
     }
     log_first(&g_socks[i].recvd, "recv", i, r, ip, port);
     log_hex("recv", i, g_socks[i].rxbuf, r);

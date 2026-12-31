@@ -38,10 +38,17 @@ Tap the small dash gauge; drag it to move it.
   (Android 10 or newer; older versions can share the log).
 
 ## Multiplayer
-Mano-a-Mano > **TCP/IP** asks how to connect:
+One player hosts, the others join. In Mano-a-Mano:
+1. The host chooses **Host** > **TCP/IP**, connects, presses **Host** and picks level, cars and a character.
+2. The others choose **Join** > **TCP/IP**, connect to the same place, pick the host's game and press **Join**.
+3. When everybody is in, all open the **Bulletin Board** and pick the same race.
+
+There are two ways to connect:
 - **Local network**: the game's own LAN play. All players must be on the same network.
-- **Online server**: play over the internet through a relay server. Enter its address, its password and your name;
-  the next page shows who is online. Continue, then **Host** or **Join** in the game's menu as on a LAN.
+- **Online server**: over the internet through a relay server. Everybody enters the same address and password.
+
+**Change server** in both pages goes back to this choice. The fields take Ctrl+C, Ctrl+X and Ctrl+V, and have
+Paste and Clear buttons for phones.
 
 Nobody has to open ports at home, except on the relay itself. There is no public relay: one of the players runs one,
 for example on a small VPS with Docker. [`relay/README.md`](relay/README.md) explains how. Use a password and play only

@@ -6,6 +6,7 @@
  */
 #ifndef RR_PLATFORM_VIDEO_H
 #define RR_PLATFORM_VIDEO_H
+#include <stddef.h>
 #include <stdint.h>
 #ifdef __cplusplus
 extern "C" {
@@ -70,6 +71,9 @@ int rr_video_message_box(const char *title, const char *text, unsigned type);
 int rr_video_can_prompt(void);
 /* Show or hide the on-screen keyboard where there is one; typed text arrives as RR_VEVT_CHAR. */
 void rr_video_text_input(int on);
+/* The system's clipboard, UTF-8. get: 1 and the text (cut to cap), 0 when there is none. */
+int rr_video_clipboard_get(char *out, size_t cap);
+void rr_video_clipboard_set(const char *text);
 /* A line at the top of the screen, over the game's picture; see rr_options_banner in options.h. */
 void rr_video_banner(const char *text, int ms);
 /* The text typed so far; NULL = no more typing. On a touch device it is shown at the top of the screen,

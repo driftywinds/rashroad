@@ -1,32 +1,43 @@
-/* Multiplayer dialog: the port's own chooser for the game's "TCP/IP" entry of Mano-a-Mano, in place of
- * the weak scripted chooser in wsock32.c.
+/* Multiplayer dialogs: the port's own pages for the game's "TCP/IP" entry of Mano-a-Mano, in place of the
+ * weak scripted chooser in wsock32.c and of the game's own list of games.
+ *
+ * Where the game calls them:
+ *   Host > TCP/IP   WSAStartup -> rr_net_choose(): the connection, then "Host a game" with the next steps.
+ *   Join > TCP/IP   WSAStartup -> rr_net_choose(): the connection only; then the game opens its list of games
+ *                   (DialogBoxParamA, template 100) -> rr_net_join_dialog(): "Join a game".
+ * The game calls WSAStartup every time the player picks TCP/IP, so both ways come back here each time and the
+ * server can be changed there ("Change server").
  *
  * The lock: WSAStartup calls the chooser with the guest lock RELEASED (wsock32.c: hle_wait_begin();
- * ok = rr_net_choose(); hle_wait_end(); see also api.h: hle_block_depth() > 0 means released). The
- * dialog functions it uses (modal.c's drawing and modal_next_input, gdi_ui_begin, gdi_screen_present)
- * are the ones modal.h documents for "the guest lock held", exactly as rr_modal_message and
- * rr_modal_pick use them, so rr_net_choose() takes the lock for the whole dialog (hle_wait_end()) and
- * gives it back released before it returns (hle_wait_begin()). modal_next_input releases the lock
- * for 10 ms out of every wait, so other guest threads still run while a page waits for input.
+ * ok = rr_net_choose(); hle_wait_end(); see also api.h: hle_block_depth() > 0 means released). The dialog
+ * functions (modal.c's drawing and modal_next_input, gdi_ui_begin, gdi_screen_present) need it held, so
+ * rr_net_choose() takes it for the whole dialog and gives it back before it returns. modal_next_input
+ * releases it for 10 ms out of every wait, so other guest threads still run while a page waits for input.
  *
- * Pages: A "Multiplayer" (Local network / Online server / Back); B "Online server" (Server, Password,
- * Your name; Connect / Back); connecting ("Connecting to <server>..." with Cancel); a failure page
- * with the transport's message and OK; C "Players online" (Continue / Disconnect). The pure parts
- * (text editing, validation, player order, settings encoding) are rr_netui_* in net_ui.c.
+ * The pure parts (text editing, validation, the list of games, settings encoding) are rr_netui_* in net_ui.c.
  *
- * Cancel (0): WSAStartup fails with WSASYSNOTREADY 10091 (wsock32.c), the game stays in the game's
- * own TCP/IP menu. */
+ * Leaving without a connection: WSAStartup fails with WSASYSNOTREADY 10091 (wsock32.c) and the game stays in
+ * its own menu; its error box is skipped, the player just went back. */
 #include "api.h"
 #include "modal.h"
 #include "modal_internal.h"
 #include "../platform/debug_console.h"
 #include "net_dialog.h"
+#include "net_filter.h"
 #include "../platform/net.h"
 #include "../platform/os.h"
 #include "../platform/video.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+/* The game's own data */
+#define G_IS_HOST 0x0061805au       /* byte: Host was picked (0x440a70), else Join (0x442960) */
+#define G_OWN_NAME 0x00612880u      /* gethostname's answer, 80 bytes (0x457180) */
+#define G_OWN_ADDR_KIND 0x005ca7f4u /* the kind of network the own address was looked up for; 0 = look up again */
+#define G_JOINED 0x00618020u        /* the announcement of the game to join (0x42c8c0) */
+#define G_STRINGS 0x005cd49cu       /* -> table of the game's texts */
+#define S_STATUS 409                /* 409..411: what a game is doing (0x42de30, column 5) */
 
 static uint32_t netui_ms(void)
 {
@@ -35,10 +46,7 @@ static uint32_t netui_ms(void)
 
 /* ---- the dialog's state ------------------------------------------------------------------- */
 
-#define PAGE_A 0
-#define PAGE_B 1
-#define PAGE_C 2
-#define PAGE_FAIL 3
+typedef enum { PAGE_KIND, PAGE_SERVER, PAGE_READY, PAGE_GAMES, PAGE_FAIL } Page;
 #define F_SERVER 0
 #define F_PASSWORD 1
 #define F_NAME 2
@@ -52,12 +60,13 @@ static uint32_t netui_ms(void)
 
 #define CONNECT_TIMEOUT_MS 15000u
 #define POLL_MS 50
-#define PLAYERS_MAX 256
+#define PLAYERS_MAX 64
 #define ROWS 7
+#define ANNOUNCE_PORT 6995
 
 /* The last choices, in the settings file with the other port options (port_options.txt in the save
  * folder: the app's private files/saves on Android). The password is kept there too and nowhere else:
- * never in a log line, never on screen, never in the typed banner. */
+ * never in a log line, never on screen, never in the typed banner, never on the clipboard. */
 static char g_server[SERVER_MAX + 1] = "";
 static char g_password[PASSWORD_MAX + 1] = "";
 static char g_name[NAME_MAX + 1] = "Player";
@@ -65,21 +74,21 @@ static int g_last; /* 0 local network, 1 online server */
 static int g_loaded;
 
 typedef struct {
-    int page;
-    int choice; /* page A: 0 local network, 1 online server, 2 Back */
-    int field;  /* page B: F_* */
+    Page page;
+    int host;    /* the player picked Host, not Join */
+    int choice;  /* PAGE_KIND: 0 local network, 1 online server, 2 Back; READY and GAMES: the button */
+    int field;   /* PAGE_SERVER: F_* */
     Box p;
-    Box row[3]; /* page A: the two choices; page B: the three fields */
-    Box btn[2];
+    Box row[3];  /* PAGE_KIND: the two choices; PAGE_SERVER: the three fields */
+    Box tool[2]; /* PAGE_SERVER: Paste and Clear of the selected field */
+    Box btn[3];
     Box list;
     char msg[160]; /* the message of a failed connection, on page FAIL until OK */
-    int connected;
-    uint32_t sel;      /* page C: selected player, by address (0 = none yet) */
-    char sel_name[33]; /* ... and by name, so a new address after a reconnect keeps it */
-    int top;           /* page C: first visible row */
-    uint32_t mine;     /* page C: the virtual address "you" have */
-    RrNetPlayer players[PLAYERS_MAX];
-    int nplayers;
+    int fd;        /* PAGE_GAMES: receives the announcements; -1 = not open */
+    RrNetGame games[RR_NET_GAMES_MAX];
+    int ngames;
+    uint32_t sel;  /* PAGE_GAMES: the chosen game's host address (0 = none) */
+    int top;       /* PAGE_GAMES: first visible row */
 } Dialog;
 
 static char *field_text(const Dialog *d)
@@ -90,6 +99,22 @@ static char *field_text(const Dialog *d)
     case F_NAME: return g_name;
     default: return NULL;
     }
+}
+
+static size_t field_max(const Dialog *d)
+{
+    return d->field == F_SERVER ? SERVER_MAX : d->field == F_PASSWORD ? PASSWORD_MAX : NAME_MAX;
+}
+
+/* Connected to a server, or playing on the local network. */
+static int online(void)
+{
+    RrNetStatus st;
+    if (rr_net_mode() == RR_NET_LAN) {
+        return 1;
+    }
+    rr_net_status(&st);
+    return rr_net_mode() == RR_NET_RELAY && st.state == 2;
 }
 
 /* ---- settings file ----------------------------------------------------------------------- */
@@ -202,24 +227,18 @@ static void dialog_layout(Dialog *d)
 {
     int sw = (int)gdi_screen_width();
     int sh = (int)gdi_screen_height();
-    int h;
+    int h, i;
     switch (d->page) {
-    case PAGE_A:
-        h = 60 + 2 * 84 + 12 + BUTTON_H + 14;
-        break;
-    case PAGE_C:
-        h = 80 + ROWS * ROW_H + 4 + 24 + 10 + BUTTON_H + 4;
-        break;
-    default:
-        h = 60 + 3 * 56 + 8 + BUTTON_H + 14;
-        break;
+    case PAGE_KIND: h = 60 + 2 * 84 + 12 + BUTTON_H + 14; break;
+    case PAGE_READY: h = 88 + 186 + BUTTON_H + 14; break;
+    case PAGE_GAMES: h = 80 + ROWS * ROW_H + 58 + BUTTON_H + 4; break;
+    default: h = 60 + 3 * 60 + 8 + BUTTON_H + 14; break;
     }
     d->p.l = (sw - 440) / 2;
     d->p.r = d->p.l + 440;
     d->p.t = (sh - h) / 2;
     d->p.b = d->p.t + h;
-    if (d->page == PAGE_A) {
-        int i;
+    if (d->page == PAGE_KIND) {
         for (i = 0; i < 2; i++) {
             d->row[i].l = d->p.l + 24;
             d->row[i].r = d->p.r - 16;
@@ -227,21 +246,26 @@ static void dialog_layout(Dialog *d)
             d->row[i].b = d->row[i].t + 78;
         }
         modal_layout_buttons(&d->p, 1, d->btn);
-    } else if (d->page == PAGE_B) {
-        int i;
+    } else if (d->page == PAGE_SERVER) {
         for (i = 0; i < 3; i++) {
             d->row[i].l = d->p.l + 16;
             d->row[i].r = d->p.r - 16;
-            d->row[i].t = d->p.t + 60 + i * 56 + 28;
+            d->row[i].t = d->p.t + 56 + i * 60 + 30;
             d->row[i].b = d->row[i].t + 28;
         }
+        for (i = 0; i < 2 && d->field <= F_NAME; i++) {
+            d->tool[i].r = d->p.r - 16 - (1 - i) * 84;
+            d->tool[i].l = d->tool[i].r - 80;
+            d->tool[i].b = d->row[d->field].t - 1;
+            d->tool[i].t = d->tool[i].b - 28;
+        }
         modal_layout_buttons(&d->p, 2, d->btn);
-    } else if (d->page == PAGE_C) {
+    } else if (d->page == PAGE_GAMES || d->page == PAGE_READY) {
         d->list.l = d->p.l + 16;
         d->list.r = d->p.r - 16;
         d->list.t = d->p.t + 80;
         d->list.b = d->list.t + ROWS * ROW_H;
-        modal_layout_buttons(&d->p, 2, d->btn);
+        modal_layout_buttons(&d->p, 3, d->btn);
     } else {
         modal_layout_buttons(&d->p, 1, d->btn);
     }
@@ -299,13 +323,18 @@ static void fit_tail(const char *s, int width, char *out, size_t cap)
 
 /* ---- drawing ----------------------------------------------------------------------------- */
 
-static void draw_a(const Dialog *d, void *saved)
+static const char *title_of(const Dialog *d)
+{
+    return d->host ? "Host a game" : "Join a game";
+}
+
+static void draw_kind(const Dialog *d, void *saved)
 {
     static const char *const label[2] = { "Local network", "Online server" };
-    static const char *const sub[2] = { "Players on the same Wi-Fi or network",
-                                        "Play over the internet through a relay server" };
+    static const char *const sub[2] = { "Everybody is on the same Wi-Fi or network",
+                                        "Over the internet: everybody connects to the same server" };
     int i;
-    modal_page(saved, &d->p, "Multiplayer");
+    modal_page(saved, &d->p, title_of(d));
     for (i = 0; i < 2; i++) {
         Box b = d->row[i];
         int sel = d->choice == i;
@@ -335,44 +364,58 @@ static void field_row(const Box *row, const char *label, const char *value, cons
     gdi_ui_face(UI_BOLD);
     modal_text(&l, label, sel ? COL_SEL : COL_TEXT, DT_LEFT_LINE);
     gdi_ui_face(UI_BODY);
-    gdi_ui_shade(row->l, row->t, row->r, row->b, sel ? 110 : 70);
+    gdi_ui_shade(row->l, row->t, row->r, row->b, sel ? 130 : 70);
     if (value[0]) {
-        fit_tail(value, f.r - f.l, shown, sizeof shown);
+        fit_tail(value, f.r - f.l - 12, shown, sizeof shown - 1);
+        if (sel) {
+            strcat(shown, "_");
+        }
         modal_text(&f, shown, sel ? COL_SEL : COL_TEXT, DT_LEFT_LINE);
     } else {
         modal_text(&f, hint, COL_DIM, DT_LEFT_LINE);
     }
 }
 
-static void draw_b(const Dialog *d, void *saved)
+/* A button that may be of no use at the moment. */
+static void button(const Box *b, const char *label, int selected, int usable)
+{
+    if (usable) {
+        modal_button(b, label, selected);
+        return;
+    }
+    gdi_ui_face(UI_BOLD);
+    modal_text(b, label, COL_DIM, DT_CENTER_LINE);
+    gdi_ui_face(UI_BODY);
+}
+
+static void draw_server(const Dialog *d, void *saved)
 {
     char dots[PASSWORD_MAX + 2];
     size_t i, n = 0;
-    int can = rr_netui_connectable(g_server, g_name);
     modal_page(saved, &d->p, "Online server");
-    field_row(&d->row[0], "Server", g_server, "Default port 7995", d->field == F_SERVER);
+    field_row(&d->row[0], "Server address", g_server, "The same one for everybody", d->field == F_SERVER);
     for (i = 0; g_password[i]; i++) {
         if (((unsigned char)g_password[i] & 0xc0u) != 0x80u) {
             n++; /* one dot per character */
         }
     }
-    for (i = 0; i < n && i <= PASSWORD_MAX; i++) {
-        dots[i] = '*';
+    memset(dots, '*', n);
+    dots[n] = 0;
+    field_row(&d->row[1], "Password", dots, "Leave empty if the server has none", d->field == F_PASSWORD);
+    field_row(&d->row[2], "Your name", g_name, "What the others see", d->field == F_NAME);
+    if (d->field <= F_NAME) {
+        static const char *const label[2] = { "Paste", "Clear" };
+        for (i = 0; i < 2; i++) {
+            const Box *b = &d->tool[i];
+            gdi_ui_shade(b->l, b->t + 2, b->r, b->b - 2, 110);
+            modal_text(b, label[i], COL_TEXT, DT_CENTER_LINE);
+        }
     }
-    dots[n <= PASSWORD_MAX ? n : PASSWORD_MAX + 1] = 0;
-    field_row(&d->row[1], "Password", dots, "May be empty", d->field == F_PASSWORD);
-    field_row(&d->row[2], "Your name", g_name, "1 to 32 characters", d->field == F_NAME);
-    gdi_ui_face(UI_BOLD);
-    if (d->field == F_CONNECT) {
-        modal_arrow((d->btn[0].l + d->btn[0].r - modal_text_width("Connect")) / 2 - 20,
-                    (d->btn[0].t + d->btn[0].b) / 2);
-    }
-    modal_text(&d->btn[0], "Connect", !can ? COL_DIM : d->field == F_CONNECT ? COL_SEL : COL_TEXT, DT_CENTER_LINE);
-    gdi_ui_face(UI_BODY);
+    button(&d->btn[0], "Connect", d->field == F_CONNECT, rr_netui_connectable(g_server, g_name));
     modal_button(&d->btn[1], "Back", d->field == F_BACK);
 }
 
-/* "Connecting to <server>...": drawn over the page B, with the Cancel button where Connect is. */
+/* "Connecting to <server>...", with a Cancel button. */
 static void draw_connecting(const Box *p, void *saved, const char *server, const Box *cancel)
 {
     char line[400], tail[320];
@@ -400,165 +443,237 @@ static void draw_fail(const Dialog *d, void *saved)
     modal_button(&d->btn[0], "OK", 1);
 }
 
-static void header_text(const Dialog *d, const RrNetStatus *st, char *out, size_t cap)
-{
-    const char *name = g_name[0] ? g_name : "Player";
-    char rest[128], head[80];
-    int width = (d->p.r - 16) - (d->p.l + 16);
-    if (d->connected) {
-        if (st->ping_ms >= 0) {
-            snprintf(rest, sizeof rest, "  -  %d online  -  %d ms", st->online, st->ping_ms);
-        } else {
-            snprintf(rest, sizeof rest, "  -  %d online  -  -- ms", st->online);
-        }
-    } else {
-        snprintf(rest, sizeof rest, "  -  %s", st->message[0] ? st->message : "Not connected");
-    }
-    fit_front(name, width - modal_text_width(rest), head, sizeof head);
-    snprintf(out, cap, "%s%s", head, rest);
-}
-
-static void draw_c(const Dialog *d, void *saved)
+/* The line under the title: where the player is connected to, or what went wrong. */
+static void draw_where(const Dialog *d)
 {
     RrNetStatus st;
-    char head[256], nm[64], known[64];
-    int i, other = 0;
-    int sx, namew;
+    char line[400], rest[64], head[320];
+    Box h = { d->p.l + 16, d->p.t + 48, d->p.r - 16, d->p.t + 76 };
+    int ok = online();
     rr_net_status(&st);
-    modal_page(saved, &d->p, "Players online");
-    header_text(d, &st, head, sizeof head); /* measured in the page's body font */
-    {
-        Box h = { d->p.l + 16, d->p.t + 48, d->p.r - 16, d->p.t + 76 };
-        gdi_ui_shade(h.l - 8, h.t, h.r + 8, h.b, 40);
-        modal_text(&h, head, d->connected ? COL_TEXT : COL_SEL, DT_LEFT_LINE);
-    }
-    gdi_ui_shade(d->list.l, d->list.t, d->list.r, d->list.b, 110);
-    gdi_ui_face(UI_BODY);
-    /* the status column is as wide as its longest text; the names get what is left */
-    sx = d->list.r - 8 - modal_text_width("Looking for a game");
-    if (sx < d->list.l + 90) {
-        sx = d->list.l + 90;
-    }
-    namew = sx - 8 - (d->list.l + 24);
-    for (i = 0; i < d->nplayers; i++) {
-        if (!(d->mine && d->players[i].ip == d->mine)) {
-            other++;
-        }
-    }
-    if (d->nplayers == 0) {
-        modal_text(&d->list, "Nobody else is online yet", COL_DIM, DT_CENTER_LINE);
-    }
-    for (i = 0; i < ROWS && d->top + i < d->nplayers; i++) {
-        int row = d->top + i;
-        const RrNetPlayer *pl = &d->players[row];
-        Box b = { d->list.l + 24, d->list.t + i * ROW_H, sx - 8, d->list.t + (i + 1) * ROW_H };
-        Box sb = { sx, d->list.t + i * ROW_H, d->list.r - 8, d->list.t + (i + 1) * ROW_H };
-        int sel = pl->ip == d->sel;
-        int isme = d->mine != 0 && pl->ip == d->mine;
-        if (isme) {
-            fit_front(pl->name, namew - modal_text_width(" (you)"), known, sizeof known);
-            snprintf(nm, sizeof nm, "%s (you)", known);
+    if (rr_net_mode() == RR_NET_LAN) {
+        snprintf(line, sizeof line, "Local network");
+    } else if (ok) {
+        if (st.ping_ms >= 0) {
+            snprintf(rest, sizeof rest, "  -  %d online  -  %d ms", st.online, st.ping_ms);
         } else {
-            fit_front(pl->name, namew, nm, sizeof nm);
+            snprintf(rest, sizeof rest, "  -  %d online", st.online);
         }
+        fit_front(g_server, h.r - h.l - modal_text_width(rest), head, sizeof head);
+        snprintf(line, sizeof line, "%s%s", head, rest);
+    } else {
+        snprintf(line, sizeof line, "%s", st.message[0] ? st.message : "Not connected");
+    }
+    gdi_ui_shade(h.l - 8, h.t, h.r + 8, h.b, 40);
+    modal_text(&h, line, ok ? COL_TEXT : COL_SEL, DT_LEFT_LINE);
+}
+
+static void draw_ready(const Dialog *d, void *saved)
+{
+    char text[400];
+    Box body = { d->p.l + 16, d->p.t + 88, d->p.r - 16, d->p.t + 88 + 186 };
+    modal_page(saved, &d->p, title_of(d));
+    draw_where(d);
+    snprintf(text, sizeof text,
+             "1. Press Host, then choose level, cars and character.\n"
+             "2. The others choose Join and pick \"%s\".\n"
+             "3. When they are in, open the Bulletin Board and pick a race. Everybody picks the same one.",
+             g_name);
+    modal_text(&body, text, COL_TEXT, DT_BODY);
+    button(&d->btn[0], "Host", d->choice == 0, online());
+    modal_button(&d->btn[1], "Change server", d->choice == 1);
+    modal_button(&d->btn[2], "Back", d->choice == 2);
+}
+
+static const RrNetGame *chosen_game(const Dialog *d)
+{
+    int i;
+    for (i = 0; i < d->ngames; i++) {
+        if (d->games[i].ip == d->sel) {
+            return &d->games[i];
+        }
+    }
+    return NULL;
+}
+
+static int joinable(const Dialog *d)
+{
+    const RrNetGame *g = chosen_game(d);
+    return g && online() && rr_netui_game_open(g);
+}
+
+/* A game's status in the game's own words and language. */
+static void status_text(const RrNetGame *g, char *out, size_t cap)
+{
+    uint32_t t = rd32(G_STRINGS), s = 0;
+    size_t n = 0;
+    if (g->rec[17] == 0) {
+        snprintf(out, cap, "Full");
+        return;
+    }
+    if (HLE_GUEST_OK(t, (S_STATUS + 3) * 4) && g->rec[18] < 3) {
+        s = rd32(t + (S_STATUS + g->rec[18]) * 4u);
+    }
+    while (s && n + 1 < cap && HLE_GUEST_OK(s + n, 1) && g_mem[s + n]) {
+        out[n] = (char)g_mem[s + n];
+        n++;
+    }
+    out[n] = 0;
+}
+
+/* The line under the list: what to do now. */
+static void draw_games_help(const Dialog *d)
+{
+    static const char *const dots[4] = { "", ".", "..", "..." };
+    const RrNetGame *g = chosen_game(d);
+    Box help = { d->p.l + 16, d->list.b + 4, d->p.r - 16, d->list.b + 54 };
+    char text[200];
+    if (d->ngames == 0) {
+        snprintf(text, sizeof text, "Looking for games%s\nThe host must choose Host > TCP/IP on the same %s.",
+                 dots[netui_ms() / 500u % 4u], rr_net_mode() == RR_NET_LAN ? "network" : "server");
+    } else if (!g) {
+        snprintf(text, sizeof text, "Pick a game.");
+    } else if (g->rec[17] == 0) {
+        snprintf(text, sizeof text, "This game is full.");
+    } else if (!rr_netui_game_open(g)) {
+        snprintf(text, sizeof text, "This game has already started. Wait until the race is over, or pick another.");
+    } else {
+        snprintf(text, sizeof text, "Press Join to play with %s.", (const char *)g->rec + 37);
+    }
+    modal_text(&help, text, d->ngames == 0 || !g ? COL_SEL : COL_TEXT, DT_BODY);
+}
+
+static void draw_games(const Dialog *d, void *saved)
+{
+    static const int col[4] = { 24, 176, 246, 306 }; /* host, level, free places, status */
+    static const char *const doing[4] = { "online, not hosting", "looking for a game", "opening a game", "racing" };
+    static RrNetPlayer players[PLAYERS_MAX];
+    char text[400];
+    int i, k, n, row = 0;
+    modal_page(saved, &d->p, title_of(d));
+    draw_where(d);
+    gdi_ui_shade(d->list.l, d->list.t, d->list.r, d->list.b, 110);
+    for (i = 0; i < ROWS && d->top + i < d->ngames; i++, row++) {
+        const RrNetGame *g = &d->games[d->top + i];
+        int sel = g->ip == d->sel, c;
+        uint32_t color = sel ? COL_SEL : rr_netui_game_open(g) ? COL_TEXT : COL_DIM;
         if (sel) {
-            modal_arrow(d->list.l + 6, (b.t + b.b) / 2);
+            modal_arrow(d->list.l + 6, d->list.t + i * ROW_H + ROW_H / 2);
         }
-        modal_text(&b, nm, sel ? COL_SEL : COL_TEXT, DT_LEFT_LINE);
-        modal_text(&sb, rr_netui_state_text(pl->state), sel ? COL_SEL : COL_DIM, DT_LEFT_LINE);
+        for (c = 0; c < 4; c++) {
+            Box b = { d->list.l + col[c], d->list.t + i * ROW_H, c < 3 ? d->list.l + col[c + 1] - 6 : d->list.r - 8,
+                      d->list.t + (i + 1) * ROW_H };
+            if (c == 0) {
+                fit_front((const char *)g->rec + 37, b.r - b.l, text, sizeof text);
+            } else if (c == 1) {
+                snprintf(text, sizeof text, "Level %u", g->rec[16] + 1u);
+            } else if (c == 2) {
+                snprintf(text, sizeof text, "%u free", (unsigned)g->rec[17]);
+            } else {
+                char status[80];
+                status_text(g, status, sizeof status);
+                fit_front(status, b.r - b.l, text, sizeof text);
+            }
+            modal_text(&b, text, color, DT_LEFT_LINE);
+        }
     }
-    if (other == 0 && d->nplayers > 0) {
-        Box free = { d->list.l + 24, d->list.t + (d->nplayers < ROWS ? d->nplayers : ROWS) * ROW_H, d->list.r - 16,
-                     d->list.b };
-        modal_text(&free, "Nobody else is online yet", COL_DIM, DT_CENTER_LINE);
+    /* who else is on the server, so nobody waits for a friend who is on another one */
+    n = rr_net_mode() == RR_NET_RELAY ? rr_net_players(players, PLAYERS_MAX) : 0;
+    for (i = 0; i < n && row < ROWS; i++) {
+        Box b = { d->list.l + col[0], d->list.t + row * ROW_H, d->list.l + col[1] - 6, d->list.t + (row + 1) * ROW_H };
+        Box s = { d->list.l + col[1], b.t, d->list.r - 8, b.b };
+        for (k = 0; k < d->ngames && d->games[k].ip != players[i].ip; k++) {
+        }
+        if (k < d->ngames || players[i].ip == rr_net_own_ip()) {
+            continue;
+        }
+        fit_front(players[i].name, b.r - b.l, text, sizeof text);
+        modal_text(&b, text, COL_DIM, DT_LEFT_LINE);
+        modal_text(&s, doing[players[i].state & 3], COL_DIM, DT_LEFT_LINE);
+        row++;
     }
-    if (d->nplayers > ROWS) {
+    if (d->ngames > ROWS) {
         int track = d->list.b - d->list.t;
-        Box bar = { d->list.r - 6, d->list.t + track * d->top / d->nplayers, d->list.r,
-                    d->list.t + track * (d->top + ROWS) / d->nplayers };
+        Box bar = { d->list.r - 6, d->list.t + track * d->top / d->ngames, d->list.r,
+                    d->list.t + track * (d->top + ROWS) / d->ngames };
         modal_fill(&bar, COL_DIM);
     }
-    {
-        Box help = { d->p.l + 16, d->list.b + 4, d->p.r - 16, d->list.b + 28 };
-        modal_text(&help, "Continue, then host a game or join one from the list.", COL_DIM, DT_LEFT_LINE);
-    }
-    gdi_ui_face(UI_BOLD);
-    if (d->connected) {
-        modal_arrow((d->btn[0].l + d->btn[0].r - modal_text_width("Continue")) / 2 - 20,
-                    (d->btn[0].t + d->btn[0].b) / 2);
-    }
-    modal_text(&d->btn[0], "Continue", !d->connected ? COL_DIM : COL_SEL, DT_CENTER_LINE);
-    gdi_ui_face(UI_BODY);
-    modal_button(&d->btn[1], "Disconnect", 0);
+    draw_games_help(d);
+    button(&d->btn[0], "Join", d->choice == 0, joinable(d));
+    modal_button(&d->btn[1], "Change server", d->choice == 1);
+    modal_button(&d->btn[2], "Back", d->choice == 2);
 }
 
-/* ---- the player list ---------------------------------------------------------------------- */
+/* ---- the list of games -------------------------------------------------------------------- */
 
-/* Rebuilds the list from the transport (which keeps it alive) in the shown order; the selection
- * (an address, or the name when the address changed after a reconnect) and the first visible row
- * stay where they were. */
-static void players_update(Dialog *d)
+static void games_close(Dialog *d)
 {
-    RrNetStatus st;
-    int n;
-    int i;
-    n = rr_net_players(d->players, PLAYERS_MAX);
-    d->nplayers = n < 0 ? 0 : n > PLAYERS_MAX ? PLAYERS_MAX : n;
-    rr_netui_sort_players(d->players, d->nplayers);
-    rr_net_status(&st);
-    d->connected = st.state == 2;
-    d->mine = d->connected ? st.ip : 0;
-    if (d->sel) {
-        int found = 0;
-        for (i = 0; i < d->nplayers; i++) {
-            if (d->players[i].ip == d->sel) {
-                found = 1;
-                break;
-            }
-        }
-        if (!found && d->sel_name[0]) {
-            for (i = 0; i < d->nplayers; i++) {
-                if (strcmp(d->players[i].name, d->sel_name) == 0) {
-                    d->sel = d->players[i].ip;
-                    found = 1;
-                    break;
-                }
-            }
-        }
-        (void)found;
+    if (d->fd >= 0) {
+        rr_net_close(d->fd);
+        d->fd = -1;
     }
-    if (d->top > d->nplayers - ROWS) {
-        d->top = d->nplayers - ROWS;
+    d->ngames = 0;
+    d->sel = 0;
+    d->top = 0;
+}
+
+/* Reads the hosts' announcements, as the game's own list does (0x42e200, port 6995). */
+static void games_update(Dialog *d)
+{
+    uint8_t buf[2048];
+    uint32_t ip = 0, now = netui_ms();
+    uint16_t port = 0;
+    int left = 64;
+    if (!online()) {
+        games_close(d);
+        return;
+    }
+    if (d->fd < 0) {
+        d->fd = rr_net_socket();
+        if (d->fd >= 0 && rr_net_bind(d->fd, 0, ANNOUNCE_PORT) != 0) {
+            rr_net_close(d->fd);
+            d->fd = -1;
+        }
+    }
+    while (d->fd >= 0 && left-- > 0 && rr_net_pending(d->fd) > 0) {
+        int n = rr_net_recv(d->fd, buf, (int)sizeof buf, &ip, &port);
+        if (n >= 0 && !rr_net_packet_why(ANNOUNCE_PORT, buf, n) && ip != 0) {
+            rr_netui_game_seen(d->games, &d->ngames, buf, ip, now);
+        }
+    }
+    rr_netui_games_expire(d->games, &d->ngames, now);
+    if (!chosen_game(d)) {
+        int i;
+        d->sel = 0;
+        for (i = 0; i < d->ngames && !d->sel; i++) {
+            if (rr_netui_game_open(&d->games[i])) {
+                d->sel = d->games[i].ip;
+            }
+        }
+    }
+    if (d->top > d->ngames - ROWS) {
+        d->top = d->ngames - ROWS;
     }
     if (d->top < 0) {
         d->top = 0;
     }
+    rr_net_refresh_players(); /* every call keeps the list of players coming for the next 10 s */
 }
 
-static int player_row(const Dialog *d)
+static void games_select(Dialog *d, int step)
 {
-    int i;
-    for (i = 0; i < d->nplayers; i++) {
-        if (d->players[i].ip == d->sel) {
-            return i;
-        }
-    }
-    return -1;
-}
-
-static void select_player(Dialog *d, int row)
-{
-    if (d->nplayers == 0) {
+    int i, row = -1;
+    if (d->ngames == 0) {
         return;
     }
-    if (row < 0) {
-        row = 0;
+    for (i = 0; i < d->ngames; i++) {
+        if (d->games[i].ip == d->sel) {
+            row = i;
+        }
     }
-    if (row >= d->nplayers) {
-        row = d->nplayers - 1;
-    }
-    d->sel = d->players[row].ip;
-    snprintf(d->sel_name, sizeof d->sel_name, "%s", d->players[row].name);
+    row = row < 0 ? 0 : row + step;
+    row = row < 0 ? 0 : row >= d->ngames ? d->ngames - 1 : row;
+    d->sel = d->games[row].ip;
     if (row < d->top) {
         d->top = row;
     }
@@ -597,13 +712,6 @@ static void failed(Dialog *d, const char *why)
     hle_log("net: %s", d->msg);
 }
 
-static void back_to_b(Dialog *d)
-{
-    d->page = PAGE_B;
-    d->field = F_CONNECT;
-    d->msg[0] = 0;
-}
-
 /* The player closed the window while the chooser was open: ask the game to close, and watch the
  * clock as user32.c's pump_platform does for the game's own loop (it is inside a port dialog now). */
 static void close_window(void)
@@ -612,272 +720,450 @@ static void close_window(void)
     modal_close_watch();
 }
 
+static void server_page(Dialog *d)
+{
+    d->page = PAGE_SERVER;
+    d->field = rr_netui_connectable(g_server, g_name) ? F_CONNECT : F_SERVER;
+    d->msg[0] = 0;
+    if (d->field == F_SERVER) {
+        rr_video_text_input(1);
+    }
+}
+
+static void kind_page(Dialog *d)
+{
+    d->page = PAGE_KIND;
+    d->choice = g_last ? 1 : 0;
+    rr_video_text_input(0);
+    rr_video_typed(NULL);
+}
+
+/* 1 = connected, 0 = not (d->page says where to go on), -1 = the window was closed */
+static int connect_online(Dialog *d, void *saved)
+{
+    uint32_t start;
+    Box cancel;
+    rr_netui_trim(g_server);
+    rr_netui_trim(g_name);
+    /* the password is used exactly as typed: a secret is not a name to tidy up */
+    settings_save();
+    hle_log("net: connecting to %s as %s", g_server, g_name); /* never the password */
+    rr_video_text_input(0);
+    rr_video_typed(NULL);
+    modal_layout_buttons(&d->p, 1, &cancel);
+    rr_net_stop();
+    if (rr_net_start(RR_NET_RELAY, g_server, g_password[0] ? g_password : NULL, g_name) != 0) {
+        failed(d, "Could not start the connection");
+        return 0;
+    }
+    start = netui_ms();
+    for (;;) {
+        RrNetStatus st;
+        In in;
+        draw_connecting(&d->p, saved, g_server, &cancel);
+        rr_net_status(&st);
+        if (st.state == 2) {
+            return 1;
+        }
+        if (st.state == 3 || st.state == 0) {
+            failed(d, st.state == 3 ? st.message : "Could not start the connection");
+            return 0;
+        }
+        if ((uint32_t)(netui_ms() - start) >= CONNECT_TIMEOUT_MS) {
+            failed(d, "The server does not answer");
+            return 0;
+        }
+        if (!wait_input(&in, 0, POLL_MS)) {
+            continue;
+        }
+        if (in.kind == IN_QUIT) {
+            close_window();
+            rr_net_stop();
+            return -1;
+        }
+        if (in.kind == IN_CANCEL || (in.kind == IN_CLICK && modal_inside(&cancel, in.x, in.y))) {
+            rr_net_stop();
+            d->page = PAGE_SERVER;
+            d->field = F_CONNECT;
+            return 0;
+        }
+    }
+}
+
+static int connect_lan(void)
+{
+    rr_netui_trim(g_name);
+    if (!rr_netui_valid_name(g_name)) {
+        snprintf(g_name, sizeof g_name, "Player"); /* whatever was left of the online name */
+    }
+    settings_save();
+    hle_log("net: local network as %s", g_name);
+    rr_net_stop();
+    rr_net_start(RR_NET_LAN, NULL, NULL, g_name);
+    return rr_net_mode() != RR_NET_OFF;
+}
+
+/* The page that follows the connection. */
+static void connected_page(Dialog *d)
+{
+    d->choice = 0;
+    d->page = d->host ? PAGE_READY : PAGE_GAMES;
+}
+
+/* The clipboard and the selected field; a pasted text replaces it. */
+static void field_clipboard(Dialog *d, InKind kind)
+{
+    char *text = field_text(d);
+    char clip[512];
+    size_t i;
+    if (!text) {
+        return;
+    }
+    if (kind == IN_PASTE) {
+        if (!rr_video_clipboard_get(clip, sizeof clip)) {
+            return;
+        }
+        text[0] = 0;
+        for (i = 0; clip[i]; i++) {
+            rr_netui_type(text, field_max(d), (unsigned char)clip[i]); /* drops line ends and what does not fit */
+        }
+        if (d->field != F_PASSWORD) {
+            rr_netui_trim(text);
+        }
+        return;
+    }
+    if (d->field == F_PASSWORD) {
+        return;
+    }
+    rr_video_clipboard_set(text);
+    if (kind == IN_CUT) {
+        text[0] = 0;
+    }
+}
+
+/* Which of the n buttons was pressed, -1 none. Moves d->choice. */
+static int button_step(Dialog *d, const In *in, int n)
+{
+    int i;
+    if (in->kind == IN_LEFT) {
+        d->choice = (d->choice + n - 1) % n;
+    } else if (in->kind == IN_RIGHT) {
+        d->choice = (d->choice + 1) % n;
+    } else if (in->kind == IN_OK) {
+        return d->choice;
+    } else if (in->kind == IN_CANCEL) {
+        return n - 1; /* Back is the last one */
+    } else if (in->kind == IN_CLICK) {
+        for (i = 0; i < n; i++) {
+            if (modal_inside(&d->btn[i], in->x, in->y)) {
+                d->choice = i;
+                return i;
+            }
+        }
+    }
+    return -1;
+}
+
+/* What a page did: 1 go on to the next page (connected), 0 stay in run_pages, -1 leave the dialog. */
+static int step_kind(Dialog *d, void *saved)
+{
+    In in;
+    int i;
+    draw_kind(d, saved);
+    (void)wait_input(&in, 0, 0);
+    if (in.kind == IN_QUIT) {
+        close_window();
+        return -1;
+    }
+    if (in.kind == IN_UP || in.kind == IN_LEFT || (in.kind == IN_WHEEL && in.ch > 0)) {
+        d->choice = (d->choice + 2) % 3;
+    } else if (in.kind == IN_DOWN || in.kind == IN_RIGHT || (in.kind == IN_WHEEL && in.ch < 0)) {
+        d->choice = (d->choice + 1) % 3;
+    } else if (in.kind == IN_CLICK) {
+        for (i = 0; i < 3; i++) {
+            if (modal_inside(i < 2 ? &d->row[i] : &d->btn[0], in.x, in.y)) {
+                d->choice = i;
+                in.kind = IN_OK;
+            }
+        }
+    }
+    if (in.kind == IN_CANCEL || (in.kind == IN_OK && d->choice == 2)) {
+        return online() ? 1 : -1; /* still connected: came from Change server and keeps it */
+    }
+    if (in.kind != IN_OK) {
+        return 0;
+    }
+    g_last = d->choice;
+    if (d->choice == 1) {
+        server_page(d);
+        return 0;
+    }
+    games_close(d);
+    return connect_lan() ? 1 : -1;
+}
+
+static int step_server(Dialog *d, void *saved)
+{
+    char *text = field_text(d);
+    int go = 0, i;
+    In in;
+    draw_server(d, saved);
+    rr_video_typed(d->field == F_PASSWORD ? "********" : text); /* never the password itself */
+    (void)wait_input(&in, 1, 0);
+    if (in.kind == IN_QUIT) {
+        close_window();
+        return -1;
+    }
+    if (in.kind == IN_CHAR) {
+        if (text) {
+            rr_netui_type(text, field_max(d), in.ch);
+        }
+    } else if (in.kind == IN_PASTE || in.kind == IN_COPY || in.kind == IN_CUT) {
+        field_clipboard(d, in.kind);
+    } else if (in.kind == IN_UP || in.kind == IN_LEFT) {
+        d->field = (d->field + F_COUNT - 1) % F_COUNT;
+    } else if (in.kind == IN_DOWN || in.kind == IN_RIGHT) {
+        d->field = (d->field + 1) % F_COUNT;
+    } else if (in.kind == IN_CLICK) {
+        if (text && modal_inside(&d->tool[0], in.x, in.y)) {
+            field_clipboard(d, IN_PASTE);
+        } else if (text && modal_inside(&d->tool[1], in.x, in.y)) {
+            text[0] = 0;
+            rr_video_text_input(1);
+        } else if (modal_inside(&d->btn[0], in.x, in.y)) {
+            d->field = F_CONNECT;
+            go = 1;
+        } else if (modal_inside(&d->btn[1], in.x, in.y)) {
+            in.kind = IN_CANCEL;
+        } else {
+            for (i = 0; i < 3; i++) {
+                Box hit = d->row[i];
+                hit.t -= 28; /* the label too */
+                if (modal_inside(&hit, in.x, in.y)) {
+                    d->field = i;
+                    rr_video_text_input(1); /* the player may have closed the on-screen keyboard */
+                }
+            }
+        }
+    }
+    if (in.kind == IN_CANCEL || (in.kind == IN_OK && d->field == F_BACK)) {
+        kind_page(d);
+        return 0;
+    }
+    if (in.kind == IN_OK) { /* Enter in a field connects too, once there is an address */
+        d->field = F_CONNECT;
+        go = 1;
+    }
+    if (!go || !rr_netui_connectable(g_server, g_name)) {
+        return 0;
+    }
+    games_close(d);
+    return connect_online(d, saved);
+}
+
+static int step_fail(Dialog *d, void *saved)
+{
+    In in;
+    draw_fail(d, saved);
+    (void)wait_input(&in, 0, 0);
+    if (in.kind == IN_QUIT) {
+        close_window();
+        return -1;
+    }
+    if (in.kind == IN_OK || in.kind == IN_CANCEL
+        || (in.kind == IN_CLICK && modal_inside(&d->btn[0], in.x, in.y))) {
+        d->page = PAGE_SERVER;
+        d->msg[0] = 0;
+        if (d->field <= F_NAME) {
+            rr_video_text_input(1);
+        }
+    }
+    return 0;
+}
+
+/* The pages of a player who is connected; 1 = Host or Join was pressed. */
+static int step_connected(Dialog *d, void *saved)
+{
+    In in;
+    int b;
+    if (d->page == PAGE_GAMES) {
+        games_update(d);
+        draw_games(d, saved);
+    } else {
+        draw_ready(d, saved);
+    }
+    if (!wait_input(&in, 0, POLL_MS)) {
+        return 0; /* the page keeps itself up to date */
+    }
+    if (in.kind == IN_QUIT) {
+        close_window();
+        return -1;
+    }
+    b = button_step(d, &in, 3);
+    if (d->page == PAGE_GAMES) {
+        if (in.kind == IN_UP || (in.kind == IN_WHEEL && in.ch > 0)) {
+            games_select(d, -1);
+        } else if (in.kind == IN_DOWN || (in.kind == IN_WHEEL && in.ch < 0)) {
+            games_select(d, 1);
+        } else if (in.kind == IN_CLICK && modal_inside(&d->list, in.x, in.y)) {
+            int row = d->top + (in.y - d->list.t) / ROW_H;
+            if (row < d->ngames) {
+                if (d->games[row].ip == d->sel) {
+                    b = 0; /* a click on the chosen one joins */
+                }
+                d->sel = d->games[row].ip;
+                d->choice = 0;
+            }
+        }
+    }
+    if (b == 0 && (d->page == PAGE_GAMES ? joinable(d) : online())) {
+        return 1;
+    }
+    if (b == 1) {
+        kind_page(d);
+    }
+    return b == 2 ? -1 : 0;
+}
+
+/* Runs the pages until the player goes on (1) or back (0). only_connect: the pages after the connection are
+ * not wanted here. */
+static int run_pages(Dialog *d, void *saved, int only_connect)
+{
+    for (;;) {
+        int r;
+        dialog_layout(d);
+        if (d->page == PAGE_READY || d->page == PAGE_GAMES) {
+            r = step_connected(d, saved);
+            if (r) {
+                return r > 0;
+            }
+            continue;
+        }
+        r = d->page == PAGE_KIND ? step_kind(d, saved) : d->page == PAGE_SERVER ? step_server(d, saved)
+                                                                                : step_fail(d, saved);
+        if (r < 0 || (r > 0 && only_connect)) {
+            return r > 0;
+        }
+        if (r > 0) {
+            connected_page(d);
+        }
+    }
+}
+
+static void *dialog_begin(Dialog *d)
+{
+    void *saved;
+    rr_dbg_dialog_enter();
+    settings_load();
+    memset(d, 0, sizeof *d);
+    d->fd = -1;
+    d->choice = g_last ? 1 : 0;
+    saved = gdi_ui_begin();
+    modal_pad_begin();
+    return saved;
+}
+
+static void dialog_end(Dialog *d, void *saved)
+{
+    games_close(d);
+    rr_video_text_input(0);
+    rr_video_typed(NULL);
+    gdi_ui_end(saved);
+    rr_modal_finished();
+    rr_dbg_dialog_leave();
+}
+
+/* RR_NET: scripted runs, which get the weak chooser's behaviour and the game's own list. No window and no test
+ * script to click in: nobody could answer a dialog. */
+static int scripted(void)
+{
+    return getenv("RR_NET") != NULL || !rr_modal_available();
+}
+
 int rr_net_choose(void)
 {
     Dialog d;
-    int result = 0, end = 0, released;
+    int result, released;
     void *saved;
-    uint32_t start;
-
-    if (getenv("RR_NET") != NULL) {
-        /* scripted runs: the weak chooser in wsock32.c does exactly what it always did */
-        return rr_wsock32_env_choose();
-    }
-    if (!rr_modal_available()) {
-        /* no window and no test script to click in: nobody could answer a dialog */
-        return rr_wsock32_env_choose();
+    if (scripted()) {
+        return rr_net_mode() != RR_NET_OFF ? 1 : rr_wsock32_env_choose();
     }
     released = hle_block_depth() > 0; /* wsock32.c: hle_wait_begin() before the call */
     if (released) {
         hle_wait_end(); /* take the guest lock for the dialog, as modal.h has it */
     }
-    rr_dbg_dialog_enter();
-    settings_load();
-    memset(&d, 0, sizeof d);
-    saved = gdi_ui_begin();
-    modal_pad_begin();
-    d.page = PAGE_A;
-    d.choice = g_last ? 1 : 0;
-
-    while (!end) {
-        In in;
-        if (d.page == PAGE_A) {
-            dialog_layout(&d);
-            draw_a(&d, saved);
-            (void)wait_input(&in, 0, 0);
-            if (in.kind == IN_QUIT) {
-                close_window();
-                end = 1;
-                continue;
-            }
-            if (in.kind == IN_UP || in.kind == IN_LEFT || (in.kind == IN_WHEEL && in.ch > 0)) {
-                d.choice = (d.choice + 3 - 1) % 3;
-            } else if (in.kind == IN_DOWN || in.kind == IN_RIGHT || (in.kind == IN_WHEEL && in.ch < 0)) {
-                d.choice = (d.choice + 1) % 3;
-            } else if (in.kind == IN_CLICK) {
-                if (modal_inside(&d.row[0], in.x, in.y)) {
-                    d.choice = 0;
-                    in.kind = IN_OK;
-                } else if (modal_inside(&d.row[1], in.x, in.y)) {
-                    d.choice = 1;
-                    in.kind = IN_OK;
-                } else if (modal_inside(&d.btn[0], in.x, in.y)) {
-                    d.choice = 2;
-                    in.kind = IN_OK;
-                }
-            }
-            if (in.kind == IN_CANCEL || (in.kind == IN_OK && d.choice == 2)) {
-                end = 1;
-                continue;
-            }
-            if (in.kind != IN_OK) {
-                continue;
-            }
-            g_last = d.choice == 0 ? 0 : 1;
-            if (d.choice == 0) {
-                rr_netui_trim(g_name);
-                if (!rr_netui_valid_name(g_name)) {
-                    snprintf(g_name, sizeof g_name, "Player"); /* whatever was left of the online name */
-                }
-                settings_save();
-                hle_log("net: local network as %s", g_name);
-                rr_net_start(RR_NET_LAN, NULL, NULL, g_name);
-                if (rr_net_mode() != RR_NET_OFF) {
-                    result = 1;
-                    end = 1;
-                }
-                continue;
-            }
-            d.page = PAGE_B;
-            d.field = rr_netui_connectable(g_server, g_name) ? F_CONNECT : F_SERVER;
-            if (d.field == F_SERVER) {
-                rr_video_text_input(1);
-            }
-        } else if (d.page == PAGE_B) {
-            char *text = field_text(&d);
-            dialog_layout(&d);
-            draw_b(&d, saved);
-            rr_video_typed(d.field == F_PASSWORD ? "********" : text); /* never the password itself */
-            (void)wait_input(&in, 1, 0);
-            if (in.kind == IN_QUIT) {
-                close_window();
-                end = 1;
-                continue;
-            }
-            if (in.kind == IN_CHAR) {
-                if (text) {
-                    size_t max = d.field == F_SERVER ? SERVER_MAX : d.field == F_PASSWORD ? PASSWORD_MAX : NAME_MAX;
-                    rr_netui_type(text, max, in.ch);
-                }
-                continue;
-            }
-            if (in.kind == IN_UP || in.kind == IN_LEFT) {
-                d.field = (d.field + F_COUNT - 1) % F_COUNT;
-                continue;
-            }
-            if (in.kind == IN_DOWN || in.kind == IN_RIGHT) {
-                d.field = (d.field + 1) % F_COUNT;
-                continue;
-            }
-            if (in.kind == IN_CLICK) {
-                int i;
-                for (i = 0; i < 3; i++) {
-                    if (modal_inside(&d.row[i], in.x, in.y)) {
-                        d.field = i;
-                        rr_video_text_input(1); /* the player may have closed the on-screen keyboard */
-                    }
-                }
-                if (modal_inside(&d.btn[0], in.x, in.y)) {
-                    d.field = F_CONNECT;
-                    in.kind = IN_OK;
-                } else if (modal_inside(&d.btn[1], in.x, in.y)) {
-                    in.kind = IN_CANCEL;
-                }
-            }
-            if (in.kind == IN_CANCEL || (in.kind == IN_OK && d.field == F_BACK)) {
-                d.page = PAGE_A;
-                d.choice = g_last ? 1 : 0;
-                rr_video_text_input(0);
-                rr_video_typed(NULL);
-                continue;
-            }
-            if (in.kind == IN_OK && (d.field == F_SERVER || d.field == F_PASSWORD || d.field == F_NAME)) {
-                d.field = F_CONNECT; /* Enter in a field goes on to Connect; disabled when not connectable */
-            }
-            if (in.kind == IN_OK && d.field == F_CONNECT) {
-                int done = 0;
-                Box cancel;
-                if (!rr_netui_connectable(g_server, g_name)) {
-                    continue; /* Connect is disabled */
-                }
-                rr_netui_trim(g_server);
-                rr_netui_trim(g_name);
-                /* the password is used exactly as typed: a secret is not a name to tidy up */
-                settings_save();
-                hle_log("net: connecting to %s as %s", g_server, g_name); /* never the password */
-                rr_video_text_input(0);
-                rr_video_typed(NULL);
-                dialog_layout(&d);
-                cancel = d.btn[0]; /* Cancel takes the place of Connect */
-                rr_net_start(RR_NET_RELAY, g_server, g_password[0] ? g_password : NULL, g_name);
-                start = netui_ms();
-                while (!done) {
-                    RrNetStatus st;
-                    draw_connecting(&d.p, saved, g_server, &cancel);
-                    rr_net_status(&st);
-                    if (st.state == 2) {
-                        done = 1;
-                    } else if (st.state == 3) {
-                        failed(&d, st.message);
-                        done = 2;
-                    } else if (st.state == 0) {
-                        failed(&d, "Could not start the connection");
-                        done = 2;
-                    } else if ((uint32_t)(netui_ms() - start) >= CONNECT_TIMEOUT_MS) {
-                        failed(&d, "The server does not answer");
-                        done = 2;
-                    } else if (wait_input(&in, 0, POLL_MS)) {
-                        if (in.kind == IN_QUIT) {
-                            close_window();
-                            rr_net_stop();
-                            end = 1;
-                            done = 3;
-                        } else if (in.kind == IN_CANCEL
-                                   || (in.kind == IN_CLICK && modal_inside(&cancel, in.x, in.y))) {
-                            rr_net_stop();
-                            done = 3;
-                        }
-                    }
-                }
-                if (end) {
-                    continue; /* the window was closed */
-                }
-                if (done == 3) {
-                    back_to_b(&d); /* Cancel: the form is still there */
-                    continue;
-                }
-                if (done == 2) {
-                    continue; /* failed(): the message is on the failure page */
-                }
-                d.page = PAGE_C;
-                d.sel = 0;
-                d.sel_name[0] = 0;
-                d.top = 0;
-                d.msg[0] = 0;
-                rr_net_refresh_players();
-            }
-        } else if (d.page == PAGE_C) {
-            players_update(&d);
-            if (d.connected && d.sel == 0 && d.nplayers > 0) {
-                d.sel = d.players[0].ip;
-                snprintf(d.sel_name, sizeof d.sel_name, "%s", d.players[0].name);
-            }
-            dialog_layout(&d);
-            draw_c(&d, saved);
-            rr_net_refresh_players(); /* every call keeps the list coming for the next 10 s */
-            if (!wait_input(&in, 0, POLL_MS)) {
-                continue; /* re-poll the list and the status: the page keeps itself up to date */
-            }
-            if (in.kind == IN_QUIT) {
-                close_window();
-                end = 1;
-                continue;
-            }
-            if (in.kind == IN_UP || in.kind == IN_LEFT || (in.kind == IN_WHEEL && in.ch > 0)) {
-                int r = player_row(&d);
-                select_player(&d, r < 0 ? d.nplayers - 1 : r - 1);
-            } else if (in.kind == IN_DOWN || in.kind == IN_RIGHT || (in.kind == IN_WHEEL && in.ch < 0)) {
-                int r = player_row(&d);
-                select_player(&d, r < 0 ? 0 : r + 1);
-            } else if (in.kind == IN_CLICK) {
-                if (modal_inside(&d.btn[0], in.x, in.y) && d.connected) {
-                    in.kind = IN_OK;
-                } else if (modal_inside(&d.btn[1], in.x, in.y)) {
-                    in.kind = IN_CANCEL;
-                } else if (modal_inside(&d.list, in.x, in.y)) {
-                    int row = d.top + (in.y - d.list.t) / ROW_H;
-                    if (row < d.nplayers) {
-                        select_player(&d, row);
-                    }
-                }
-            }
-            if (in.kind == IN_OK && d.connected) {
-                result = 1;
-                end = 1;
-            } else if (in.kind == IN_CANCEL) {
-                rr_net_stop();
-                back_to_b(&d);
-            }
-        } else {
-            /* PAGE_FAIL: the message stays until OK (or Cancel / Enter / a click on OK) */
-            dialog_layout(&d);
-            draw_fail(&d, saved);
-            (void)wait_input(&in, 0, 0);
-            if (in.kind == IN_QUIT) {
-                close_window();
-                end = 1;
-                continue;
-            }
-            if (in.kind == IN_OK || in.kind == IN_CANCEL
-                || (in.kind == IN_CLICK && modal_inside(&d.btn[0], in.x, in.y))) {
-                d.page = PAGE_B;
-                d.msg[0] = 0;
-                if (d.field != F_CONNECT && d.field != F_BACK) {
-                    rr_video_text_input(1);
-                }
-            }
+    saved = dialog_begin(&d);
+    d.host = g_mem[G_IS_HOST] != 0;
+    if (online() && !d.host) {
+        result = 1; /* the list of games comes next; the server can be changed there */
+    } else {
+        if (online()) {
+            connected_page(&d);
         }
+        result = run_pages(&d, saved, !d.host);
     }
-    rr_video_text_input(0);
-    rr_video_typed(NULL);
+    if (!online()) {
+        rr_net_stop(); /* nothing half connected stays when the chooser is left */
+        result = 0;
+    }
     if (!result) {
-        rr_net_stop(); /* nothing must stay connected when the chooser is left without a session */
+        rr_modal_skip_message(1000); /* the game's error box: the player went back, nothing failed */
     }
-    gdi_ui_end(saved);
-    rr_modal_finished();
-    rr_dbg_dialog_leave();
+    wr32(G_OWN_ADDR_KIND, 0);
+    dialog_end(&d, saved);
     if (released) {
         hle_wait_begin(); /* the caller (wsock32.c) expects the guest lock released around the call */
     }
     return result;
+}
+
+/* The game opens its list of games (0x442960), with the lock held. 1 = done here, *result is what the game's
+ * dialog would return: 1 with the chosen game's announcement at G_JOINED, as 0x42c8c0 leaves it, or 0 = back. */
+int rr_net_join_dialog(uint32_t *result)
+{
+    Dialog d;
+    void *saved;
+    char name[80] = "";
+    if (scripted() || rr_net_mode() == RR_NET_OFF) {
+        return 0;
+    }
+    saved = dialog_begin(&d);
+    connected_page(&d);
+    *result = (uint32_t)run_pages(&d, saved, 0);
+    if (*result) {
+        const RrNetGame *g = chosen_game(&d);
+        HLE_PLACE(G_JOINED, g->rec, sizeof g->rec);
+        hle_log("net: joining %s", (const char *)g->rec + 37);
+    }
+    dialog_end(&d, saved);
+    /* the player may have changed the server or the name */
+    if (!online()) {
+        rr_net_stop();
+    }
+    rr_wsock32_transport_changed();
+    snprintf(name, sizeof name, "%s", rr_net_name());
+    HLE_PLACE(G_OWN_NAME, name, sizeof name);
+    wr32(G_OWN_ADDR_KIND, 0);
+    return 1;
+}
+
+/* ---- hints over the game's own pages --------------------------------------------------------- */
+
+void rr_net_hint(RrNetHint hint)
+{
+    char text[160];
+    int host;
+    if (scripted()) {
+        return;
+    }
+    host = g_mem[G_IS_HOST] != 0;
+    if (hint == RR_HINT_HOSTING && host) {
+        snprintf(text, sizeof text, "Waiting for players: they choose Join and pick \"%.32s\"", rr_net_name());
+        rr_video_banner(text, 20000);
+    } else if (hint == RR_HINT_CONNECTED) {
+        rr_video_banner(host ? "A player joined! Open the Bulletin Board and pick a race"
+                             : "Connected! Open the Bulletin Board and pick the same race as the host", 15000);
+    } else if (hint == RR_HINT_NO_ANSWER && !host) {
+        rr_video_banner("The host did not answer. Is the game still open? Try again", 10000);
+    }
 }

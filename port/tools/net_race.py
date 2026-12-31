@@ -2,6 +2,8 @@
 
   py tools/net_race.py <name> [--delay ms] [--jitter ms] [--loss percent] [--host-quit s] [--join-quit s]
                        [--limit s] [--relay-down s --relay-up s] [--tag build-tag]
+                       [--ui]  (through the multiplayer dialogs; without it RR_NET skips them)
+                       [--pump ms]  (each look at the window's events takes this long)
                        [--server host:port[,password]]  (use a running relay; no delay, loss or relay-down then)
 
 Needs a build (build.ps1) and relay/target/release/roadrash-relay.exe. Logs, a frame every 5 s and the relay's
@@ -112,7 +114,7 @@ def start_relay(port, out):
                             stderr=subprocess.STDOUT, creationflags=QUIET)
 
 
-def start_game(name, script, quit_s, relay, out, tag):
+def start_game(name, script, quit_s, relay, out, tag, pump_ms=0, ui=False):
     folder = os.path.join(out, name)
     for sub in ('prefs', 'frames'):
         os.makedirs(os.path.join(folder, sub), exist_ok=True)
@@ -122,10 +124,17 @@ def start_game(name, script, quit_s, relay, out, tag):
     path = os.path.join(folder, 'script.txt')
     with open(path, 'w') as f:
         f.write('\n'.join(lines) + '\n')
-    env = dict(os.environ, RR_VIDEO_HEADLESS='1', RR_AUDIO_SILENT='1', RR_VIDEO_STATS='1', RR_LOG_NET='1',
+    env = dict(os.environ, RR_VIDEO_HEADLESS='0' if os.environ.get('SDL_VIDEO_DRIVER') == 'offscreen' else '1', RR_AUDIO_SILENT='1', RR_VIDEO_STATS='1', RR_LOG_NET='1',
                RR_NET='relay:' + relay, RR_NET_NAME=name, ROADRASH_ROOT=ROOT,
                ROADRASH_PREFS=os.path.join(folder, 'prefs'), RR_INPUT_SCRIPT=path,
-               RR_VIDEO_DUMP_DIR=os.path.join(folder, 'frames'), RR_VIDEO_DUMP_INTERVAL_MS='5000')
+               RR_VIDEO_DUMP_DIR=os.path.join(folder, 'frames'), RR_VIDEO_DUMP_INTERVAL_MS=os.environ.get('RR_VIDEO_DUMP_INTERVAL_MS', '5000'),
+               RR_PUMP_MS=str(int(pump_ms)))
+    if ui:  # through the multiplayer dialogs, with the server already filled in
+        del env['RR_NET'], env['RR_NET_NAME']
+        server, _, password = relay.partition(',')
+        with open(os.path.join(folder, 'prefs', 'port_options.txt'), 'w') as f:
+            f.write('net_last=1\nnet_server=%s\nnet_password=%s\nnet_name=%s\n'
+                    % (server.replace(':', '%3A'), password, name))
     env['PATH'] = os.path.join(PORT, 'third_party', 'SDL3-3.4.22', 'SDL3-3.4.22', 'lib', 'x64') + ';' + env['PATH']
     exe = os.path.join(PORT, 'recomp', 'build' + ('-' + tag if tag else ''), 'obj', 'rrsim.exe')
     return subprocess.Popen([exe, os.path.join(ROOT, 'RoadRash95.exe')], env=env, cwd=PORT, stdin=subprocess.DEVNULL,
@@ -137,10 +146,11 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('name')
     for flag, default in (('delay', 0), ('jitter', 0), ('loss', 0), ('host-quit', 200), ('join-quit', 215),
-                          ('limit', 300), ('relay-down', 0), ('relay-up', 0)):
+                          ('limit', 300), ('relay-down', 0), ('relay-up', 0), ('pump', 0)):
         p.add_argument('--' + flag, type=float, default=default)
     p.add_argument('--tag', default='')
     p.add_argument('--server', default='')
+    p.add_argument('--ui', action='store_true')
     a = p.parse_args()
     out = os.path.join(PORT, 'recomp', 'logs', 'net', a.name)
     os.makedirs(out, exist_ok=True)
@@ -152,15 +162,16 @@ def main():
         time.sleep(1)
         proxy = Proxy(port, a.delay, a.jitter, a.loss)
         server = '127.0.0.1:%d,%s' % (proxy.port, PASSWORD)
+    ui = '-ui' if a.ui else ''
     begin = time.time()
-    games = {'Alice': start_game('Alice', 'net-host.txt', a.host_quit, server, out, a.tag)}
+    games = {'Alice': start_game('Alice', 'net-host%s.txt' % ui, a.host_quit, server, out, a.tag, a.pump, a.ui)}
     done = {}
     down = up = False
     try:
         while time.time() - begin < a.limit and len(done) < 2:
             t = time.time() - begin
             if t > 15 and 'Bob' not in games:
-                games['Bob'] = start_game('Bob', 'net-join.txt', a.join_quit, server, out, a.tag)
+                games['Bob'] = start_game('Bob', 'net-join%s.txt' % ui, a.join_quit, server, out, a.tag, a.pump, a.ui)
             if relay and a.relay_down and t > a.relay_down and not down:
                 relay.kill()
                 down = True

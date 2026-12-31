@@ -1,4 +1,4 @@
-# Status (2026-12-31, v1.3.0)
+# Status (2026-12-31, v1.3.1)
 
 "Checked" means seen in a scripted run or a test on Windows x64. Older notes in `docs/hle/` describe
 earlier states; where they disagree, this file is current.
@@ -51,7 +51,8 @@ earlier states; where they disagree, this file is current.
 - Clips on a phone, including "Add the video clips?" for game files imported earlier; skipping with a gamepad.
 - Buying a bike.
 - Multiplayer: two PCs on a real LAN, more than two players, a race to the finish and a
-  second race, and everything about it on Android.
+  second race. On Android: joining since the fix in v1.3.1, and the Paste button.
+- Android: the end of the program since v1.3.1 (`leave` in `hle/k32_thread.c`). Before, each end could count as a crash.
 - The gamepad and touch paths of the port's own dialogs.
 
 ## Known gaps
@@ -148,7 +149,10 @@ Updating over an installed version keeps them.
 
 ## Multiplayer
 `hle/wsock32.c` implements the game's Winsock calls on `platform/net.c` (LAN sockets) or `platform/net_relay.c` (the
-relay of `relay/PROTOCOL.md`, a virtual LAN 10.77.x.y). `hle/net_dialog.c` asks which one when the game starts Winsock.
+relay of `relay/PROTOCOL.md`, a virtual LAN 10.77.x.y). `hle/net_dialog.c` asks which one when the game starts Winsock,
+which it does each time TCP/IP is picked, so the server can be changed there. For Join it also replaces the game's list
+of games (dialog 100, 0x42de30): it reads the same announcements and leaves the chosen one at 0x618020 as the game does.
+Hints over the lobby say what to do next, or that a host did not answer.
 `hle/net_filter.c` drops malformed datagrams before the game sees them.
 - Seen with two copies through the relay on one PC: lobby, chat lines, the same race at 53 to 60 fps, hits, falls, a bust.
   While both ride, the gap is the same on both screens (0.000 and 0.001).
@@ -158,7 +162,12 @@ relay of `relay/PROTOCOL.md`, a virtual LAN 10.77.x.y). `hle/net_dialog.c` asks 
 - The same through a relay in Docker on a server on the internet, about 60 ms away: 60 fps, no lost connection.
 - The relay gone for 1.5 s: both copies rejoin with their old addresses and the race goes on. Gone for 5 s: the game gives
   up by itself ("Remote party disconnected"), one player races on, the other is back in the lobby.
-- `tools/net_race.py` repeats these runs without a window. `play2.ps1` starts a relay and two windows to play in.
+- v1.3.0 often could not join a host with a real window. The game's network tick is a multimedia timer callback that
+  reads packets until none is left; `lock_yield` handed the guest lock to the main thread between its calls, and when
+  that kept it longer than the packets are apart, the tick never ended and the host never answered. Timer callbacks
+  now keep the lock. `net_race.py --pump 40` with `RR_YIELD_STRESS=1` shows it on the old code. Why the main thread was
+  that slow in the reported case was not measured.
+- `tools/net_race.py` repeats these runs without a window, with `--ui` through the dialogs. `play2.ps1` starts a relay and two windows to play in.
 - `RR_NET=lan` or `RR_NET=relay:<host>:<port>,<password>` with `RR_NET_NAME=<name>` skips the dialog; `RR_LOG_NET=1` logs
   the datagrams. `RR_DEBUG_PORT=<port>` opens a debug console on 127.0.0.1 (`help` lists its commands).
 

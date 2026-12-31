@@ -4156,9 +4156,21 @@ void hle_user32_CheckRadioButton(Cpu *c)
     RET(1u, 4);
 }
 
+/* net_dialog.c has the strong one: the port's list of games. */
+__attribute__((weak)) int rr_net_join_dialog(uint32_t *result)
+{
+    (void)result;
+    return 0;
+}
+
 void hle_user32_DialogBoxParamA(Cpu *c)
 {
-    uint32_t r = dialog_box_param(c, ARG(0), ARG(1), ARG(2), ARG(3), ARG(4));
+    uint32_t r;
+    if (ARG(1) == 100u && ARG(4) == 0x185u && rr_net_join_dialog(&r)) { /* 0x442960: Join > TCP/IP */
+        RET(r, 5);
+        return;
+    }
+    r = dialog_box_param(c, ARG(0), ARG(1), ARG(2), ARG(3), ARG(4));
     RET(r, 5);
 }
 

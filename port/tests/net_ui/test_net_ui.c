@@ -1,6 +1,6 @@
 /* Unit tests of the pure parts of the multiplayer dialog (hle/net_dialog.c, hle/net_dialog.h):
- * validation, the UTF-8 text fields, the settings value encoding, the player list order and the
- * text shown for each player state. Host-side only: no transport, no guest memory. */
+ * validation, the UTF-8 text fields, the settings value encoding, and the list of
+ * games. Host-side only: no transport, no guest memory. */
 #include "../../hle/net_dialog.h"
 #include "../../platform/net.h"
 #include <stdio.h>
@@ -9,16 +9,6 @@
 
 static int checks, failures;
 #define CHECK(c) do { checks++; if (!(c)) { failures++; fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); } } while (0)
-
-static RrNetPlayer pl(uint32_t ip, int state, const char *name)
-{
-    RrNetPlayer p;
-    memset(&p, 0, sizeof p);
-    p.ip = ip;
-    p.state = state;
-    snprintf(p.name, sizeof p.name, "%s", name);
-    return p;
-}
 
 static void test_utf8(void)
 {
@@ -227,40 +217,48 @@ static void test_server(void)
     CHECK(!rr_netui_connectable("relay.example", "123456789012345678901234567890123"));
 }
 
-static void test_order(void)
+static void announce(uint8_t rec[57], const char *name, int level, int places, int state)
 {
-    RrNetPlayer a[8];
-    a[0] = pl(0x0a4d0005u, 3, "Racer");
-    a[1] = pl(0x0a4d0002u, 0, "Zed");
-    a[2] = pl(0x0a4d0003u, 1, "Bob");
-    a[3] = pl(0x0a4d0001u, 2, "HostB");
-    a[4] = pl(0x0a4d0004u, 2, "HostA");
-    a[5] = pl(0x0a4d0006u, 1, "Alice");
-    a[6] = pl(0x0a4d0007u, 0, "Alice"); /* same name, different address: by address */
-    a[7] = pl(0x0a4d0008u, 7, "Mystery"); /* unknown state: among the rest */
-    rr_netui_sort_players(a, 8);
-    CHECK(strcmp(a[0].name, "HostA") == 0);
-    CHECK(strcmp(a[1].name, "HostB") == 0);
-    CHECK(strcmp(a[2].name, "Alice") == 0 && a[2].ip == 0x0a4d0006u);
-    CHECK(strcmp(a[3].name, "Bob") == 0);
-    CHECK(strcmp(a[4].name, "Alice") == 0 && a[4].ip == 0x0a4d0007u);
-    CHECK(strcmp(a[5].name, "Mystery") == 0);
-    CHECK(strcmp(a[6].name, "Racer") == 0); /* racing and idle are both "the rest": by name */
-    CHECK(strcmp(a[7].name, "Zed") == 0);
-    CHECK(rr_netui_state_rank(2) < rr_netui_state_rank(1));
-    CHECK(rr_netui_state_rank(1) < rr_netui_state_rank(0));
-    CHECK(rr_netui_state_rank(0) == rr_netui_state_rank(3));
-    rr_netui_sort_players(a, 0); /* nothing to do */
-    rr_netui_sort_players(a, 1);
+    memset(rec, 0, 57);
+    rec[0] = 2;
+    rec[4] = 192; /* the address the host believes to have */
+    rec[16] = (uint8_t)level;
+    rec[17] = (uint8_t)places;
+    rec[18] = (uint8_t)state;
+    snprintf((char *)rec + 37, 20, "%s", name);
 }
 
-static void test_states(void)
+static void test_games(void)
 {
-    /* relay/PROTOCOL.md "State shown in the player list": 0 idle; 1 browsing; 2 hosting; 3 playing */
-    CHECK(strcmp(rr_netui_state_text(0), "In the menu") == 0);
-    CHECK(strcmp(rr_netui_state_text(1), "Looking for a game") == 0);
-    CHECK(strcmp(rr_netui_state_text(2), "Hosting a game") == 0);
-    CHECK(strcmp(rr_netui_state_text(3), "Racing") == 0);
+    RrNetGame g[RR_NET_GAMES_MAX];
+    uint8_t rec[57];
+    int n = 0, i;
+    announce(rec, "Alice", 0, 7, 0);
+    rr_netui_game_seen(g, &n, rec, 0x0a4d0102u, 1000);
+    CHECK(n == 1 && g[0].ip == 0x0a4d0102u && rr_netui_game_open(&g[0]));
+    CHECK(g[0].rec[4] == 10 && g[0].rec[5] == 77 && g[0].rec[6] == 1 && g[0].rec[7] == 2); /* where it came from */
+    announce(rec, "Bob", 2, 0, 0);
+    rr_netui_game_seen(g, &n, rec, 2, 1000);
+    CHECK(n == 2 && !rr_netui_game_open(&g[1])); /* full */
+    announce(rec, "Alice", 0, 6, 1);
+    rr_netui_game_seen(g, &n, rec, 0x0a4d0102u, 3000);
+    CHECK(n == 2 && g[0].rec[17] == 6 && !rr_netui_game_open(&g[0])); /* the same game, now racing */
+    rr_netui_games_expire(g, &n, 1000 + RR_NET_GAME_LIFE_MS);
+    CHECK(n == 2);
+    rr_netui_games_expire(g, &n, 1001 + RR_NET_GAME_LIFE_MS);
+    CHECK(n == 1 && g[0].ip == 0x0a4d0102u); /* Bob was not heard again */
+    announce(rec, "Alice", 0, 6, 3);
+    rr_netui_game_seen(g, &n, rec, 0x0a4d0102u, 6000);
+    CHECK(n == 0); /* closed by the host */
+    rr_netui_game_seen(g, &n, rec, 5, 6000);
+    CHECK(n == 0);
+    announce(rec, "Many", 0, 7, 0);
+    for (i = 1; i <= RR_NET_GAMES_MAX + 3; i++) {
+        rr_netui_game_seen(g, &n, rec, (uint32_t)i, 0xfffffff0u);
+    }
+    CHECK(n == RR_NET_GAMES_MAX);
+    rr_netui_games_expire(g, &n, 16); /* the clock went round */
+    CHECK(n == RR_NET_GAMES_MAX);
 }
 
 static void test_text(void)
@@ -293,8 +291,7 @@ int main(void)
     test_escape();
     test_names();
     test_server();
-    test_order();
-    test_states();
+    test_games();
     test_text();
     printf("test_net_ui: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

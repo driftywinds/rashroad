@@ -32,6 +32,7 @@ void rr_trace_call(uint32_t site, uint32_t target);
 extern void (*g_rr_call_hook)(uint32_t target);
 /* Asked before the guest lock is handed to a waiting thread; non-zero = not now. */
 extern int (*g_rr_keep_lock)(Cpu *c);
+void rr_lock_timer(int on); /* this thread runs a timer callback: no handover */
 /* Optional diagnostic point emitted by the translator for RR_WATCH_ADDRS. */
 void rr_watch_hit(uint32_t addr);
 /* Debug builds verify the binding call/return contract after every translated CALL. */

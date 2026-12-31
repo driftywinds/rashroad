@@ -104,6 +104,8 @@ int modal_next_input(In *in, int typing)
             if (typing && ev.key == 0x08) {
                 in->kind = IN_CHAR;
                 in->ch = 0x08;
+            } else if (typing && rr_video_key_down(0x11) && (ev.key == 'V' || ev.key == 'C' || ev.key == 'X')) {
+                in->kind = ev.key == 'V' ? IN_PASTE : ev.key == 'C' ? IN_COPY : IN_CUT;
             } else if (!typing && ev.key == 'Y') {
                 in->kind = IN_YES;
             } else if (!typing && ev.key == 'N') {
@@ -292,6 +294,13 @@ static int message_step(const In *in, const Choice *ch, int n, const Box *btn, i
     }
 }
 
+static uint64_t g_skip_until_ms;
+
+void rr_modal_skip_message(int ms)
+{
+    g_skip_until_ms = os_mono_ns() / 1000000ull + (uint64_t)ms;
+}
+
 int rr_modal_message(const char *title, const char *text, unsigned type)
 {
     int n;
@@ -304,7 +313,13 @@ int rr_modal_message(const char *title, const char *text, unsigned type)
     Box p;
     Box body;
     Box btn[3];
-    void *saved = gdi_ui_begin();
+    void *saved;
+    uint64_t skip = g_skip_until_ms;
+    g_skip_until_ms = 0;
+    if (os_mono_ns() / 1000000ull < skip) {
+        return ch[cur].id;
+    }
+    saved = gdi_ui_begin();
     rr_dbg_dialog_enter();
     gdi_draw_text_ex(gdi_screen_dc(), text, -1, m, DT_MEASURE, 0);
     if (m[3] > 280) {

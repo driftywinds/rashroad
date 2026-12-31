@@ -25,7 +25,7 @@
 
 /* One input step, whatever the device. */
 typedef enum { IN_NONE, IN_LEFT, IN_RIGHT, IN_UP, IN_DOWN, IN_OK, IN_CANCEL, IN_CHAR, IN_CLICK, IN_WHEEL,
-               IN_YES, IN_NO, IN_QUIT } InKind;
+               IN_YES, IN_NO, IN_QUIT, IN_PASTE, IN_COPY, IN_CUT } InKind;
 typedef struct {
     InKind kind;
     int x;
@@ -44,12 +44,14 @@ typedef struct {
 uint16_t modal_pad_buttons(void);
 void modal_pad_begin(void);
 /* One step, or 0 after a short wait (10 ms) that draws the current picture. typing: letters are
- * text (and Backspace is IN_CHAR 0x08), not Y/N. */
+ * text (and Backspace is IN_CHAR 0x08), not Y/N, and Ctrl+V, C, X are the clipboard. */
 int modal_next_input(In *in, int typing);
 /* The host window was closed while a dialog was open: like pump_platform() in user32.c, end the
  * program when the game is still inside a port dialog 5 s later (its own message loop is blocked
  * then, so its watchdog cannot run). net_dialog.c calls this after rr_modal_close_requested(). */
 void modal_close_watch(void);
+/* The game's next message box within ms milliseconds is answered without being shown. */
+void rr_modal_skip_message(int ms);
 int modal_inside(const Box *b, int x, int y);
 void modal_fill(const Box *b, uint32_t col);
 /* Text in a box: black shadow one pixel down-right, then the text; also reported to test scripts. */

@@ -2,6 +2,7 @@
  * their own Cpu and guest stack in 0x10000000-0x1FFFFFFF. A thread procedure
  * RETs to a sentinel return address; the return lands back in the C trampoline. */
 #include "k32_internal.h"
+#include "../platform/net.h"
 #include "../platform/os.h"
 #include <setjmp.h>
 
@@ -236,20 +237,32 @@ void hle_kernel32_CreateThread(Cpu *c)
     hle_ret(c, handle, 6);
 }
 
+/* Ends the program. On Android exit() tears down the C++ libraries of the system while its audio and window
+ * threads still use them ("pthread_mutex_lock called on a destroyed mutex"), which counts as a crash. */
+static _Noreturn void leave(int code)
+{
+    fflush(stdout);
+    fflush(stderr);
+#ifdef __ANDROID__
+    rr_net_stop(); /* what the atexit handler in net.c does elsewhere: tell the relay we are leaving */
+    _Exit(code);
+#else
+    exit(code);
+#endif
+}
+
 void hle_kernel32_ExitThread(Cpu *c)
 {
     K32Thread *t = thread_self();
     uint32_t code = karg(c, 0);
     t->exit_code = code;
     if (t->main_thread) {
-        fflush(stdout);
-        fflush(stderr);
-        exit((int)code);
+        leave((int)code);
     }
     if (t->jmp_active) {
         longjmp(t->jmp, 1);
     }
-    exit((int)code);
+    leave((int)code);
 }
 
 void hle_kernel32_TerminateThread(Cpu *c)
@@ -284,9 +297,7 @@ void hle_kernel32_TerminateProcess(Cpu *c)
 {
     uint32_t h = karg(c, 0), code = karg(c, 1);
     if (h == 0xffffffffu) {
-        fflush(stdout);
-        fflush(stderr);
-        exit((int)code);
+        leave((int)code);
     }
     kerrset(6);
     hle_ret(c, 0, 2);
@@ -295,9 +306,7 @@ void hle_kernel32_TerminateProcess(Cpu *c)
 void hle_kernel32_ExitProcess(Cpu *c)
 {
     uint32_t code = karg(c, 0);
-    fflush(stdout);
-    fflush(stderr);
-    exit((int)code);
+    leave((int)code);
 }
 
 void hle_kernel32_GetExitCodeThread(Cpu *c)
@@ -393,9 +402,7 @@ void hle_kernel32_FreeLibraryAndExitThread(Cpu *c)
         K32Thread *t = thread_self();
         t->exit_code = code;
         if (t->main_thread) {
-            fflush(stdout);
-            fflush(stderr);
-            exit((int)code);
+            leave((int)code);
         }
         longjmp(t->jmp, 1);
     }

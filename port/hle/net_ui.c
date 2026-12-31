@@ -1,5 +1,5 @@
 /* The pure parts of the multiplayer dialog (net_dialog.c): validation, UTF-8 text fields, settings
- * value encoding, the player list order and its state texts. Shared with tests/net_ui (test_net_ui.c),
+ * value encoding and the list of games. Shared with tests/net_ui (test_net_ui.c),
  * which links this file alone: no guest memory, no GDI, no transport. */
 #include "net_dialog.h"
 #include "../platform/net.h"
@@ -314,52 +314,53 @@ int rr_netui_connectable(const char *server, const char *name)
     return t[0] && rr_netui_valid_server(t) && rr_netui_valid_name(u);
 }
 
-/* ---- the player list -------------------------------------------------------------------- */
+/* ---- the list of games ------------------------------------------------------------------ */
 
-int rr_netui_state_rank(int state)
+static void game_remove(RrNetGame *list, int *n, int i)
 {
-    switch (state) {
-    case 2: return 0; /* hosting first */
-    case 1: return 1; /* then browsing */
-    default: return 2;
-    }
+    memmove(&list[i], &list[i + 1], (size_t)(*n - i - 1) * sizeof *list);
+    (*n)--;
 }
 
-int rr_netui_player_cmp(const RrNetPlayer *a, const RrNetPlayer *b)
+void rr_netui_game_seen(RrNetGame *list, int *n, const uint8_t rec[57], uint32_t ip, uint32_t now)
 {
-    int ra = rr_netui_state_rank(a->state), rb = rr_netui_state_rank(b->state), c;
-    if (ra != rb) {
-        return ra < rb ? -1 : 1;
+    int i;
+    for (i = 0; i < *n && list[i].ip != ip; i++) {
     }
-    c = strcmp(a->name, b->name);
-    if (c != 0) {
-        return c < 0 ? -1 : 1;
-    }
-    return a->ip < b->ip ? -1 : a->ip > b->ip ? 1 : 0;
-}
-
-void rr_netui_sort_players(RrNetPlayer *list, int n)
-{
-    int i, j;
-    for (i = 1; i < n; i++) { /* insertion sort: stable, n is at most a few hundred */
-        RrNetPlayer key = list[i];
-        for (j = i; j > 0 && rr_netui_player_cmp(&key, &list[j - 1]) < 0; j--) {
-            list[j] = list[j - 1];
+    if (rec[18] == 3) {
+        if (i < *n) {
+            game_remove(list, n, i);
         }
-        list[j] = key;
+        return;
+    }
+    if (i == *n) {
+        if (*n == RR_NET_GAMES_MAX) {
+            return;
+        }
+        (*n)++;
+    }
+    list[i].ip = ip;
+    list[i].seen = now;
+    memcpy(list[i].rec, rec, sizeof list[i].rec);
+    list[i].rec[4] = (uint8_t)(ip >> 24);
+    list[i].rec[5] = (uint8_t)(ip >> 16);
+    list[i].rec[6] = (uint8_t)(ip >> 8);
+    list[i].rec[7] = (uint8_t)ip;
+}
+
+void rr_netui_games_expire(RrNetGame *list, int *n, uint32_t now)
+{
+    int i;
+    for (i = *n; i-- > 0;) {
+        if (now - list[i].seen > RR_NET_GAME_LIFE_MS) {
+            game_remove(list, n, i);
+        }
     }
 }
 
-/* relay/PROTOCOL.md "State shown in the player list": 0 idle; 1 browsing; 2 hosting; 3 playing. */
-const char *rr_netui_state_text(int state)
+int rr_netui_game_open(const RrNetGame *g)
 {
-    switch (state) {
-    case 0: return "In the menu";
-    case 1: return "Looking for a game";
-    case 2: return "Hosting a game";
-    case 3: return "Racing";
-    default: return "Online";
-    }
+    return g->rec[18] == 0 && g->rec[17] > 0;
 }
 
 /* ---- text shown in a box -------------------------------------------------------------------- */

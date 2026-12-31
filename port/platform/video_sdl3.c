@@ -1120,6 +1120,18 @@ void rr_video_pump(void)
     dump_tick();
     vscript_tick();
     dbg_input_drain();
+    if (v_headless) {
+        /* RR_PUMP_MS=<ms>, after the first 45 s: test aid, looking at the window's events takes this long,
+         * as it can with a real one */
+        static int stall_ms = -1;
+        if (stall_ms < 0) {
+            const char *env = getenv("RR_PUMP_MS");
+            stall_ms = env ? atoi(env) : 0;
+        }
+        if (stall_ms > 0 && SDL_GetTicks() > 45000) {
+            SDL_Delay((Uint32)stall_ms);
+        }
+    }
     if (!v_window) {
         return;
     }
@@ -1650,6 +1662,36 @@ void rr_video_text_input(int on)
     }
 #else
     (void)on;
+#endif
+}
+
+int rr_video_clipboard_get(char *out, size_t cap)
+{
+    int ok = 0;
+    out[0] = 0;
+#ifndef RR_HLE_NO_SDL
+    if (v_window) {
+        char *text = SDL_GetClipboardText();
+        ok = text && text[0];
+        if (ok) {
+            snprintf(out, cap, "%s", text);
+        }
+        SDL_free(text);
+    }
+#else
+    (void)cap;
+#endif
+    return ok;
+}
+
+void rr_video_clipboard_set(const char *text)
+{
+#ifndef RR_HLE_NO_SDL
+    if (v_window) {
+        SDL_SetClipboardText(text);
+    }
+#else
+    (void)text;
 #endif
 }
 

@@ -7,6 +7,30 @@
 /* wsock32.c: the weak chooser's scripted behaviour (RR_NET, RR_NET_NAME), for RR_NET runs only. */
 int rr_wsock32_env_choose(void);
 
+/* wsock32.c: a dialog may have restarted the transport; takes over its kind and name and drops old sockets. */
+void rr_wsock32_transport_changed(void);
+
+/* net_dialog.c: the port's list of games in place of the game's (weak in user32.c: 0 = use the game's). */
+int rr_net_join_dialog(uint32_t *result);
+/* net_dialog.c: says what to do next, over the game's own pages (weak in wsock32.c: nothing). */
+typedef enum { RR_HINT_HOSTING, RR_HINT_CONNECTED, RR_HINT_NO_ANSWER } RrNetHint;
+void rr_net_hint(RrNetHint hint);
+
+/* One game somebody hosts: its last announcement (57 bytes, see net_filter.c) and when it came. */
+#define RR_NET_GAMES_MAX 64
+#define RR_NET_GAME_LIFE_MS 4000u /* the host repeats it every 0.5 s */
+typedef struct {
+    uint32_t ip;   /* host order: where it came from */
+    uint32_t seen; /* ms */
+    uint8_t rec[57];
+} RrNetGame;
+/* Adds or refreshes a game. The sender's address replaces the one inside (a host with several network
+ * adapters may announce the wrong one). State 3 = no longer open: taken off the list. */
+void rr_netui_game_seen(RrNetGame *list, int *n, const uint8_t rec[57], uint32_t ip, uint32_t now);
+void rr_netui_games_expire(RrNetGame *list, int *n, uint32_t now);
+/* 1 when it can be joined: waiting for players (the game's own rule, 0x42c8c0) and a place is free. */
+int rr_netui_game_open(const RrNetGame *g);
+
 /* 1 when s[0..n) is well-formed UTF-8 (no overlong forms, surrogates or values over U+10FFFF). */
 int rr_netui_valid_utf8(const char *s, size_t n);
 /* One byte typed into a field of at most max bytes (0x08 removes the last character). A character
@@ -24,12 +48,6 @@ int rr_netui_valid_name(const char *s);
 int rr_netui_valid_server(const char *s);
 /* 1 when Connect may be used: the server is valid and the name is, blanks at both ends aside. */
 int rr_netui_connectable(const char *server, const char *name);
-int rr_netui_state_rank(int state); /* 0 hosting, 1 browsing, 2 the rest. */
-/* Hosting first, then browsing, then the rest; by name inside each group, then by address. */
-int rr_netui_player_cmp(const RrNetPlayer *a, const RrNetPlayer *b);
-void rr_netui_sort_players(RrNetPlayer *list, int n);
-/* "In the menu", "Looking for a game", "Hosting a game", "Racing" for 0..3. */
-const char *rr_netui_state_text(int state);
 /* At most max bytes of s from pos, cut at a character boundary. Returns the length copied. */
 size_t rr_netui_slice(const char *s, size_t pos, size_t max, char *out, size_t cap);
 /* The last at most max bytes of s, whole characters (what a field being typed in shows). */

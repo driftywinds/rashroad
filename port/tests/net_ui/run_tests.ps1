@@ -1,6 +1,6 @@
 param([string]$Python = 'py')
 # Tests of the multiplayer dialog: the pure parts (test_net_ui.c: validation, UTF-8 fields, settings
-# encoding, player order, state texts), the raw UDP fake-player client (fake_players.py, see
+# encoding, the list of games), the raw UDP fake-player client (fake_players.py, see
 # relay/PROTOCOL.md) against the real relay server when relay/target/release/roadrash-relay.exe
 # exists. The end-to-end runs of the game itself are done by tools/driver scripts (see docs/STATUS.md).
 $ErrorActionPreference = 'Stop'

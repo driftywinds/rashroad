@@ -4,6 +4,7 @@
 #include "api.h"
 #include "winmm_timer.h"
 #include "../platform/thread.h"
+#include "../runtime/dispatch.h"
 #include <string.h>
 
 #define RR_TIMER_MAX 64u
@@ -232,7 +233,9 @@ static int timer_thread_main(void *arg)
         g_due_id = 0;
         rr_mutex_unlock(g_mutex);
         if (have) {
+            rr_lock_timer(1);
             hle_callback(cpu, job.callback, 5, args);
+            rr_lock_timer(0);
         }
         rr_unlock();
     }

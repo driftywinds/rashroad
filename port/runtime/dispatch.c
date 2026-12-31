@@ -256,6 +256,17 @@ void rr_leave_blocking(void)
  * RR_YIELD_STRESS=1 hands over at every chance, to find such places. */
 int (*g_rr_keep_lock)(Cpu *c);
 
+/* Multimedia timer callbacks go ahead of the main thread on Windows and are short, so they keep the
+ * lock. The network one reads packets until none is left: with a handover to a main thread that then
+ * takes longer than the packets are apart, it never got to its end, and a host never answered. */
+#define TIMER_KEEP_NS 50000000ull
+static RR_THREAD_LOCAL int t_in_timer;
+
+void rr_lock_timer(int on)
+{
+    t_in_timer = on;
+}
+
 static void lock_yield(Cpu *c)
 {
     static int stress = -1;
@@ -270,7 +281,7 @@ static void lock_yield(Cpu *c)
         stress = getenv("RR_YIELD_STRESS") != NULL;
     }
     start = lock_clock_ns();
-    if (!stress && start - g_slice_start < 500000u) {
+    if (t_in_timer ? start - g_slice_start < TIMER_KEEP_NS : !stress && start - g_slice_start < 500000u) {
         return;
     }
     if (g_rr_keep_lock && g_rr_keep_lock(c)) {
