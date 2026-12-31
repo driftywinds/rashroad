@@ -13,7 +13,7 @@ sent in clear, so do not run a relay for people you do not trust.
 ## Start on a VPS with Docker
 
 GitHub Actions builds the image for x86-64 and ARM64 and publishes it as
-`ghcr.io/driftywinds/rashroad-relay:latest`. The server only downloads it; it needs two files:
+`ghcr.io/driftywinds/rashrelay:latest`. The server only downloads it; it needs two files:
 
 ```sh
 mkdir roadrash-relay && cd roadrash-relay
@@ -45,7 +45,7 @@ players online; real client addresses only at `RUST_LOG=debug`.
 Update: `docker compose pull && docker compose up -d`. `.env` stays as it is. Every build also has a tag with its
 full commit id, to go back to an older one.
 
-To build the image yourself: `docker build -t ghcr.io/driftywinds/rashroad-relay:latest .` in this folder.
+To build the image yourself: `docker build -t ghcr.io/driftywinds/rashrelay:latest .` in this folder.
 
 The Rust version of the image is the tag in the first line of the [Dockerfile](Dockerfile),
 `FROM rust:1.101-bookworm`. To move to another Rust release, change that tag to an

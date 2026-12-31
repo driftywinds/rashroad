@@ -1,4 +1,4 @@
-# Tests the relay and, on main, publishes its image to ghcr.io/<owner>/<repo>-relay (amd64 and arm64).
+# Tests the relay and, on main, publishes its image to ghcr.io/<owner>/rashrelay (amd64 and arm64).
 name: Relay
 on:
   push:
@@ -9,7 +9,7 @@ on:
 permissions:
   contents: read
 env:
-  IMAGE: ghcr.io/${{ github.repository }}-relay
+  IMAGE: ghcr.io/${{ github.repository_owner }}/rashrelay
 jobs:
   rust:
     runs-on: ubuntu-latest

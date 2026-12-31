@@ -1,6 +1,6 @@
 services:
   relay:
-    image: ghcr.io/driftywinds/rashroad-relay:latest
+    image: ghcr.io/driftywinds/rashrelay:latest
     restart: unless-stopped
     ports:
       - "7995:7995/udp"
