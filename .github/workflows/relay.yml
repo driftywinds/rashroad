@@ -110,5 +110,9 @@ jobs:
         run: |
           set -euo pipefail
           echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          docker buildx imagetools create -t "$IMAGE:latest" -t "$IMAGE:$GITHUB_SHA" \
-            "$IMAGE:$GITHUB_SHA-amd64" "$IMAGE:$GITHUB_SHA-arm64"
+          for attempt in 1 2 3 4 5 6; do # the registry may not know a new image for a while
+            if docker buildx imagetools create -t "$IMAGE:latest" -t "$IMAGE:$GITHUB_SHA" \
+              "$IMAGE:$GITHUB_SHA-amd64" "$IMAGE:$GITHUB_SHA-arm64"; then exit 0; fi
+            sleep 15
+          done
+          exit 1
