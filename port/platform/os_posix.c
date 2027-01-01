@@ -113,12 +113,34 @@ struct OsCond {
     pthread_cond_t c;
 };
 
+/* Timed waits count on CLOCK_MONOTONIC, the clock os_mono_ns reads: a change of the wall clock while the
+ * game runs must not lengthen or shorten them (audit 17). Linux, Android and macOS have the attribute;
+ * a libc without it (or where it fails) keeps the default clock, which still works, just on the wall clock. */
+#if defined(__APPLE__)
+#define OS_COND_MONOTONIC 0  /* macOS has no pthread_condattr_setclock; the wait uses the wall clock */
+#else
+#define OS_COND_MONOTONIC 1
+#endif
+
 OsCond *os_cond_create(void)
 {
     OsCond *c = (OsCond *)calloc(1, sizeof *c);
+#if OS_COND_MONOTONIC
+    pthread_condattr_t a;
+#endif
     if (!c) {
         return NULL;
     }
+#if OS_COND_MONOTONIC
+    if (pthread_condattr_init(&a) == 0) {
+        if (pthread_condattr_setclock(&a, CLOCK_MONOTONIC) == 0) {
+            pthread_cond_init(&c->c, &a);
+            pthread_condattr_destroy(&a);
+            return c;
+        }
+        pthread_condattr_destroy(&a);
+    }
+#endif
     pthread_cond_init(&c->c, NULL);
     return c;
 }
@@ -140,7 +162,11 @@ void os_cond_wait(OsCond *c, OsMutex *m)
 void os_cond_timedwait(OsCond *c, OsMutex *m, uint32_t ms)
 {
     struct timespec t;
+#if OS_COND_MONOTONIC
+    clock_gettime(CLOCK_MONOTONIC, &t); /* the same clock the condition was made with (os_cond_create) */
+#else
     clock_gettime(CLOCK_REALTIME, &t);
+#endif
     t.tv_sec += (time_t)(ms / 1000u);
     t.tv_nsec += (long)(ms % 1000u) * 1000000L;
     if (t.tv_nsec >= 1000000000L) {
@@ -288,6 +314,11 @@ int os_file_truncate(FILE *f, int64_t size)
 {
     fflush(f);
     return ftruncate(fileno(f), (off_t)size) == 0;
+}
+
+int os_file_flush(FILE *f)
+{
+    return fflush(f) == 0 && fsync(fileno(f)) == 0;
 }
 
 int os_log_path(char *out, size_t cap)

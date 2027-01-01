@@ -1,6 +1,6 @@
 //! `roadrash-relay healthcheck`: HELLO to the local relay, a valid CHALLENGE or exit 1.
 
-use std::net::{Ipv4Addr, SocketAddr, UdpSocket};
+use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, UdpSocket};
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
@@ -26,7 +26,13 @@ pub fn run() -> ExitCode {
 /// Sends HELLO with a fresh nonce to `addr`. True when CHALLENGE with the same nonce
 /// and otherwise valid bytes arrives within `wait`.
 pub fn check(addr: SocketAddr, wait: Duration) -> bool {
-    let Ok(socket) = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)) else {
+    // The socket must belong to the address's family: an IPv4 socket cannot send to
+    // [::1] and an IPv6 socket only reaches ::1 where it is not restricted to IPv4.
+    let local = match addr {
+        SocketAddr::V4(_) => SocketAddr::from((Ipv4Addr::LOCALHOST, 0)),
+        SocketAddr::V6(_) => SocketAddr::from((Ipv6Addr::LOCALHOST, 0)),
+    };
+    let Ok(socket) = UdpSocket::bind(local) else {
         return false;
     };
     let mut nonce = [0u8; proto::NONCE_LEN];

@@ -300,6 +300,73 @@ void rr_android_export_log(char *message, size_t cap)
     export_with("exportLog", message, cap);
 }
 
+/* ---- the video clips in Options: are they missing, and adding them later ----------------------- */
+
+/* True while VIDEO's AVI clips are missing from the imported game (RoadRashActivity.videoClipsMissing:
+ * a VIDEO folder with no .AVI in it). Options' row "Add video clips" is shown only then. */
+int rr_android_video_clips_missing(void)
+{
+    JNIEnv *env = (JNIEnv *)SDL_GetAndroidJNIEnv();
+    jobject activity = (jobject)SDL_GetAndroidActivity();
+    jclass cls;
+    jmethodID method;
+    jboolean missing = JNI_TRUE;
+    if (!env || !activity) {
+        return 0;
+    }
+    cls = (*env)->GetObjectClass(env, activity);
+    method = cls ? (*env)->GetMethodID(env, cls, "videoClipsMissing", "()Z") : NULL;
+    if (method) {
+        missing = (*env)->CallBooleanMethod(env, activity, method);
+    }
+    if ((*env)->ExceptionCheck(env)) {
+        (*env)->ExceptionDescribe(env);
+        (*env)->ExceptionClear(env);
+        missing = JNI_TRUE;
+    }
+    if (cls) {
+        (*env)->DeleteLocalRef(env, cls);
+    }
+    (*env)->DeleteLocalRef(env, activity);
+    return missing != JNI_FALSE;
+}
+
+/* Start the folder picker for the clips (RoadRashActivity.addVideoClips, on the UI thread): the
+ * activity opens the system picker over the paused game. When a folder with the clips is picked
+ * the import runs with a progress dialog and the game goes on afterwards. Each clip is looked up
+ * in the game folder when the game asks for it (hle/video_mci.c movie_open line 63 calls
+ * hle_path_resolve, hle/k32_file.c line 1243 probes the .AVI), so a clip added during a run is
+ * found the next time the game needs it; a clip the game already found missing earlier (it
+ * checks at its start, k32_file.c line 1216) plays from the next start. Nothing is cached here.
+ * Called from options.c on the game's thread. Does nothing when no activity is there or when an
+ * import is already running; the picker's result comes back through onActivityResult. */
+void rr_android_add_video_clips(void)
+{
+    JNIEnv *env = (JNIEnv *)SDL_GetAndroidJNIEnv();
+    jobject activity = (jobject)SDL_GetAndroidActivity();
+    jclass cls;
+    jmethodID method;
+    if (!env || !activity) {
+        return;
+    }
+    cls = (*env)->GetObjectClass(env, activity);
+    method = cls ? (*env)->GetMethodID(env, cls, "addVideoClips", "()Ljava/lang/String;") : NULL;
+    if (method) {
+        jstring line = (jstring)(*env)->CallObjectMethod(env, activity, method);
+        if (line) {
+            (*env)->DeleteLocalRef(env, line);
+        }
+    }
+    if ((*env)->ExceptionCheck(env)) {
+        (*env)->ExceptionDescribe(env);
+        (*env)->ExceptionClear(env);
+    }
+    if (cls) {
+        (*env)->DeleteLocalRef(env, cls);
+    }
+    (*env)->DeleteLocalRef(env, activity);
+}
+
 /* ---- the Wi-Fi multicast lock for a LAN session (platform/net.c calls this on Android) ---------- */
 
 /* Called by platform/net.c when a LAN transport starts (1) or stops (0): RoadRashActivity.setLanActive.

@@ -364,6 +364,84 @@ impl LogServer {
     }
 }
 
+/// The healthcheck of a relay bound to one specific address: it must ask that address,
+/// not 127.0.0.1, or it could never reach a relay that only listens there.
+#[test]
+fn healthcheck_reaches_a_relay_bound_to_its_address() {
+    let exe = env!("CARGO_BIN_EXE_roadrash-relay");
+    let port = free_udp_port();
+    let bind = format!("127.0.0.1:{port}");
+    let child = Command::new(exe)
+        .env("RELAY_BIND", &bind)
+        .env("RUST_LOG", "error")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("start relay binary");
+    let mut server = Server {
+        child,
+        addr: bind.parse().unwrap(),
+    };
+    // Wait until the relay answers (it may still be starting).
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let status = loop {
+        let out = Command::new(exe)
+            .arg("healthcheck")
+            .env("RELAY_BIND", &bind)
+            .output()
+            .expect("run healthcheck");
+        if out.status.success() {
+            break out.status;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "healthcheck never passed: {out:?}"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    assert!(status.success());
+    let _ = &mut server;
+}
+
+/// The same with an IPv6 relay bound to ::1: the healthcheck must use an IPv6 socket.
+#[test]
+fn healthcheck_reaches_an_ipv6_relay_bound_to_its_address() {
+    let exe = env!("CARGO_BIN_EXE_roadrash-relay");
+    let socket = std::net::UdpSocket::bind(("[::1]", 0)).expect("IPv6 loopback available");
+    let port = socket.local_addr().expect("addr").port();
+    drop(socket);
+    let bind = format!("[::1]:{port}");
+    let child = Command::new(exe)
+        .env("RELAY_BIND", &bind)
+        .env("RUST_LOG", "error")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("start relay binary");
+    let mut server = Server {
+        child,
+        addr: bind.parse().unwrap(),
+    };
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let status = loop {
+        let out = Command::new(exe)
+            .arg("healthcheck")
+            .env("RELAY_BIND", &bind)
+            .output()
+            .expect("run healthcheck");
+        if out.status.success() {
+            break out.status;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "IPv6 healthcheck never passed: {out:?}"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    assert!(status.success());
+    let _ = &mut server;
+}
+
 /// Regression: the std socket passed to Tokio was blocking, so the single-threaded runtime
 /// only processed ticks and log events when another datagram arrived. A silent client must
 /// still be logged in promptly, and its 40 s timeout must fire and be logged on time.

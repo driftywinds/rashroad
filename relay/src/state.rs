@@ -377,6 +377,23 @@ pub struct Relay {
 }
 
 impl Relay {
+    /// Every queued key is in the map exactly once: a key left in `remembered_order` after
+    /// its entry went is queued again by `remember` and stops the clean-up at the front.
+    #[cfg(debug_assertions)]
+    fn assert_remembered_order(&self) {
+        let unique: HashSet<JoinKey> = self.remembered_order.iter().copied().collect();
+        assert_eq!(
+            unique.len(),
+            self.remembered_order.len(),
+            "a key is queued twice"
+        );
+        assert_eq!(
+            unique.len(),
+            self.remembered.len(),
+            "the queue and the map disagree"
+        );
+    }
+
     pub fn new(setup: Setup, rng: Box<dyn Rng + Send>) -> Self {
         Relay {
             secret: setup.secret,
@@ -411,6 +428,18 @@ impl Relay {
         self.ips.len()
     }
 
+    /// (map entries, queued keys) of the remembered JOIN answers, for tests.
+    #[cfg(test)]
+    pub fn remembered_sizes(&self) -> (usize, usize) {
+        (self.remembered.len(), self.remembered_order.len())
+    }
+
+    /// Most remembered JOIN answers kept.
+    #[cfg(test)]
+    pub fn remembered_cap(&self) -> usize {
+        MAX_REMEMBERED
+    }
+
     /// Takes the log events since the last call.
     pub fn take_events(&mut self) -> Vec<Event> {
         std::mem::take(&mut self.events)
@@ -426,6 +455,8 @@ impl Relay {
         out: &mut Vec<(SocketAddr, Vec<u8>)>,
     ) {
         self.stats.datagrams += 1;
+        #[cfg(debug_assertions)]
+        self.assert_remembered_order();
         let from = canonical(from);
         let Some(msg) = proto::parse(data) else {
             self.stats.malformed += 1;
@@ -727,6 +758,13 @@ impl Relay {
         self.remembered
             .insert(key, RememberedEntry { answer, until });
         if !known {
+            // Never more keys than the map can hold, whatever the order queue holds.
+            while self.remembered_order.len() >= MAX_REMEMBERED {
+                let Some(old) = self.remembered_order.pop_front() else {
+                    break;
+                };
+                self.remembered.remove(&old);
+            }
             self.remembered_order.push_back(key);
         }
         self.trim_remembered(now);
@@ -1124,10 +1162,16 @@ impl Relay {
         self.remembered.retain(
             |_, entry| !matches!(entry.answer, Remembered::Welcome(id, _) if id == session),
         );
+        // The keys of the removed entries go with them, or the same JOIN queues its key
+        // again and again and the queue, and with it the memory, never stops growing.
+        self.remembered_order
+            .retain(|key| self.remembered.contains_key(key));
     }
 
     /// Timers: the IP table, remembered JOINs, timeouts. Call once a second.
     pub fn tick(&mut self, now: Instant) {
+        #[cfg(debug_assertions)]
+        self.assert_remembered_order();
         self.ips.purge(now);
         self.proven_ips.purge(now);
         self.trim_remembered(now);

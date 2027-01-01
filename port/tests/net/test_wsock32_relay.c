@@ -621,8 +621,48 @@ int main(int argc, char **argv)
     CHECK(child_wait(&ch, &code) == 0);
     printf("wsock32 relay: child exit code %d\n", code);
     CHECK(code == 0);
-    CHECK(vt_call1(c, FN_CLOSE, (uint32_t)s) == 0);
-    CHECK(vt_call0(c, FN_CLEANUP) == 0);
+    /* audit 10 (lead's test): the player picks TCP/IP again in the same relay session — WSAStartup is called
+     * with a socket still open, 100 times. The open socket is closed with the new turn each time (the old
+     * record is forgotten), the relay session goes on, and socket() still works afterwards: the relay's 64
+     * virtual sockets are not leaked by a transport change that keeps the same relay. */
+    {
+        int k, bad = 0, s2 = -1;
+        s = (int)vt_call3(c, FN_SOCKET, 2, 2, 0);
+        CHECK(s >= 0);
+        for (k = 0; k < 100; k++) {
+            vt_zero(WSDATA_ADDR, 400);
+            if (vt_call2(c, FN_STARTUP, 0x101, WSDATA_ADDR) != 0) {
+                bad = 1;
+                break;
+            }
+            if (rr_net_mode() != RR_NET_RELAY) {
+                bad = 2;
+                break;
+            }
+            /* keep one socket open across every turn: it is closed by the next WSAStartup (old turn) */
+            s = (int)vt_call3(c, FN_SOCKET, 2, 2, 0);
+            if (s < 0) {
+                bad = 3;
+                break;
+            }
+        }
+        CHECK(!bad);
+        CHECK(rr_net_mode() == RR_NET_RELAY);
+        /* the 100 closes gave their relay socket numbers back: a pool of 64 still has room for a new one */
+        s2 = (int)vt_call3(c, FN_SOCKET, 2, 2, 0);
+        CHECK(s2 >= 0 && s2 != s);
+        if (s >= 0) {
+            CHECK(vt_call1(c, FN_CLOSE, (uint32_t)s) == 0);
+        }
+        if (s2 >= 0) {
+            CHECK(vt_call1(c, FN_CLOSE, (uint32_t)s2) == 0);
+        }
+        printf("wsock32 relay: 100 WSAStartup in one session: bad=%d socket=%d mode=%d\n", bad, s, (int)rr_net_mode());
+    }
+    /* one cleanup per WSAStartup that succeeded: the first, the 100 again, and this one */
+    for (i = 0; i < 101; i++) {
+        CHECK(vt_call0(c, FN_CLEANUP) == 0);
+    }
     CHECK(rr_net_mode() == RR_NET_OFF);
     relay_kill();
     /* item 6: a relay that does not answer makes WSAStartup stop the transport and return 10091

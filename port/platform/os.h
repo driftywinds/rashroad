@@ -46,6 +46,7 @@ int os_is_case_insensitive(void);
 int os_file_seek64(FILE *f, int64_t offset, int whence);
 int64_t os_file_tell64(FILE *f);
 int os_file_truncate(FILE *f, int64_t size);
+int os_file_flush(FILE *f);                /* flushes C buffers to the disk: 1 ok, 0 failed */
 int os_log_path(char *out, size_t cap);   /* the file that receives stderr; 0 if it is not a file */
 
 /* ---- detached host threads ---- */

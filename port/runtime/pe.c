@@ -3,6 +3,7 @@
 #include "cpu.h"
 #include "mem.h"
 #include "dispatch.h"
+#include "../platform/sha256.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -10,6 +11,101 @@
 
 #define RR_IMAGE_BASE 0x00400000u
 
+/* The exe of the 30th Anniversary Edition on Steam (re/docs/binary/REPORT.md): the translated code and the
+ * game's data fit only this one. Other releases, the 1996 CD for instance, would fail in unexplained ways. */
+static const uint8_t RR_EXE_SHA256[32] = {
+    0x9e, 0x40, 0xe2, 0x57, 0x37, 0x14, 0x9a, 0xb0, 0x95, 0x06, 0x1b, 0x71, 0x54, 0x79, 0x7a, 0x35,
+    0x49, 0x5f, 0xae, 0xa9, 0x76, 0x44, 0xfa, 0xfc, 0x5a, 0x1e, 0x61, 0x6f, 0x14, 0x00, 0xc9, 0x68
+};
+/* Why the file is refused: the version of the game or the Steam copy it needs (rr_exe_check_message). */
+static const char RR_EXE_MESSAGE[] =
+    "This is a different version of Road Rash. The port needs the 30th Anniversary Edition from Steam.";
+static const char RR_EXE_UNREADABLE[] = "RoadRash95.exe could not be read. The port needs the game from Steam "
+    "(30th Anniversary Edition), with RoadRash95.exe in the game folder.";
+static const char RR_EXE_NO_MEMORY[] = "Not enough memory to check the version of RoadRash95.exe.";
+
+/* Result of the last rr_exe_check: 0 good, 1 another file, 2 unreadable, 3 out of memory. */
+int g_rr_exe_state;
+
+/* 1: path is the exe the port was made against. 0: not (or it cannot be read: g_rr_exe_state says why). */
+int rr_exe_check(const char *path)
+{
+    FILE *f;
+    uint8_t *buf, digest[32];
+    size_t n;
+    RrSha256 s;
+    f = fopen(path, "rb");
+    if (!f) {
+        g_rr_exe_state = 2;
+        return 0;
+    }
+    buf = (uint8_t *)malloc(65536);
+    if (!buf) {
+        fclose(f);
+        g_rr_exe_state = 3;
+        return 0;
+    }
+    rr_sha256_init(&s);
+    while ((n = fread(buf, 1, 65536, f)) > 0) {
+        rr_sha256_update(&s, buf, n);
+    }
+    free(buf);
+    if (ferror(f)) {
+        fclose(f);
+        g_rr_exe_state = 2;
+        return 0;
+    }
+    fclose(f);
+    rr_sha256_final(&s, digest);
+    g_rr_exe_state = rr_ct_equal(digest, RR_EXE_SHA256, sizeof digest) ? 0 : 1;
+    return g_rr_exe_state == 0;
+}
+
+/* What the player is told when rr_exe_check refused the file (the version message for another exe). */
+const char *rr_exe_check_message(void)
+{
+    if (g_rr_exe_state == 2) {
+        return RR_EXE_UNREADABLE;
+    }
+    if (g_rr_exe_state == 3) {
+        return RR_EXE_NO_MEMORY;
+    }
+    return RR_EXE_MESSAGE;
+}
+
+/* The start-up gate of main.c, before the image is loaded: 1 when the game may start with this file, 0
+ * when it must not (rr_exe_check_message says why). RR_ANY_EXE=1 lets developers start other game files. */
+int rr_exe_accepts(const char *path)
+{
+    const char *any = getenv("RR_ANY_EXE");
+    if (rr_exe_check(path)) {
+        return 1;
+    }
+    if (any && strcmp(any, "1") == 0) {
+        fprintf(stderr, "[roadrash] RR_ANY_EXE=1: RoadRash95.exe was not recognised, starting anyway\n");
+        return 1;
+    }
+    return 0;
+}
+
+/* Exit code of a refused start: 2. Not 3: the launcher reads 3 as a crash of the runtime (abort()), not as a refusal. */
+int rr_exe_refusal_exit_code(void)
+{
+    return 2;
+}
+
+/* Tells the player and the log why the game did not start: the message through the platform's existing
+ * message function (platform/video.h rr_video_message_box: SDL's box, and the line in the log). Weak, so a
+ * test links the runtime without the HLE/platform layer. */
+int rr_video_message_box(const char *title, const char *text, unsigned type) __attribute__((weak));
+__attribute__((weak)) void rr_exe_refusal_tell(const char *message)
+{
+    fprintf(stderr, "[roadrash] the game did not start: %s\n", message);
+    fflush(stderr);
+    if (rr_video_message_box) {
+        rr_video_message_box("Road Rash", message, 0x10u /* MB_OK | MB_ICONERROR */);
+    }
+}
 typedef struct { char *dll; char *name; uint32_t iat; uint32_t stub; } RrImport;
 RrImport *g_rr_imports; size_t g_rr_nimports;
 static uint8_t *g_image_header;
@@ -23,7 +119,8 @@ static uint32_t rva2off(const uint8_t *file, uint16_t nsec, uint32_t rva) {
     return rva; /* headers */
 }
 
-/* Load headers + all sections into guest memory at 0x400000. Returns number of sections. */
+/* Load headers + all sections into guest memory at 0x400000. Returns number of sections.
+   No identity check here (tests load other images through this): main.c calls rr_exe_accepts first. */
 int rr_load_pe(const char *path) {
     if (rr_mem_init() != 0) rr_abort("rr_load_pe: cannot reserve memory");
     FILE *f = fopen(path, "rb"); if (!f) rr_abort("rr_load_pe: cannot open %s", path);

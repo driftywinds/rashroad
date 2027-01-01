@@ -80,6 +80,100 @@ static uint32_t create_a(const char *name, uint32_t access, uint32_t disp)
     return T7(hle_kernel32_CreateFileA, p, access, 1, 0, disp, 0x80u, 0);
 }
 
+static int host_exists(const char *path)
+{
+    return os_path_stat(path, NULL, NULL, NULL);
+}
+
+static uint32_t buf_for_saves(void)
+{
+    return T_stack + 0x7200u;
+}
+
+static uint32_t out_for_saves(void)
+{
+    return T_stack + 0x7400u;
+}
+
+static uint32_t name_for_saves(const char *name)
+{
+    uint32_t p = T_stack + 0x7900u;
+    put_ascii(p, name);
+    return p;
+}
+
+/* What hle_save_written was told. This test has its own hle_save_written (the build leaves comdlg32.c out
+ * for it): the real one reads the save and draws a banner. */
+static int g_save_reports;
+static char g_save_report_path[64];
+static int g_save_report_ok;
+void hle_save_written(const char *path, int ok)
+{
+    g_save_reports++;
+    snprintf(g_save_report_path, sizeof g_save_report_path, "%s", path ? path : "");
+    g_save_report_ok = ok;
+    /* the real hle_save_written logs this line when a save failed; the run_k32_tests.ps1 check reads it */
+    if (!ok) {
+        hle_log("The game could not be saved: %s", path ? path : "");
+    }
+}
+
+/* audit 4 (saves): the game overwrites a save in place (0x43f7c0: GENERIC_WRITE, OPEN_ALWAYS, 0x08000000),
+ * so the old save is never emptied and a clean close leaves exactly the 160 bytes written. A file that
+ * cannot be opened for writing is reported through hle_save_written. */
+static void test_saves(void)
+{
+    const char *a = "tests/hle/out/prefs/save/saveA.rrs";
+    char got[512];
+    uint32_t h;
+    os_path_remove(a);
+    /* a first save, written from nothing */
+    h = create_a("save\\saveA.rrs", 0x40000000u, 2);
+    CHECK(h != INV && h != 0, "CREATE_ALWAYS save handle %08x", (unsigned)h);
+    put_ascii(buf_for_saves(), "OLD!");
+    CHECK(T5(hle_kernel32_WriteFile, h, buf_for_saves(), 4, out_for_saves(), 0) == 1, "first save write");
+    CHECK(T1(hle_kernel32_CloseHandle, h) == 1, "first save close");
+    CHECK(host_read(a, got, sizeof got) == 4 && memcmp(got, "OLD!", 4) == 0, "first save on disk [%s]", got);
+    /* the game's open of a save that exists: GENERIC_WRITE, OPEN_ALWAYS, 0x08000000 */
+    g_save_reports = 0;
+    h = T7(hle_kernel32_CreateFileA, name_for_saves("save\\saveA.rrs"), 0x40000000u, 0, 0, 4, 0x08000000u, 0);
+    CHECK(h != INV && h != 0, "OPEN_ALWAYS save handle %08x", (unsigned)h);
+    CHECK(host_read(a, got, sizeof got) == 4 && memcmp(got, "OLD!", 4) == 0, "old save not emptied by the open");
+    put_ascii(buf_for_saves(), "NEW!");
+    CHECK(T5(hle_kernel32_WriteFile, h, buf_for_saves(), 4, out_for_saves(), 0) == 1, "overwrite write");
+    CHECK(T1(hle_kernel32_CloseHandle, h) == 1, "overwrite close");
+    CHECK(g_save_reports == 1 && g_save_report_ok == 1 && strstr(g_save_report_path, "saveA.rrs") != NULL,
+          "a writable close reports the save as written (%d)", g_save_reports);
+    CHECK(host_read(a, got, sizeof got) == 4 && memcmp(got, "NEW!", 4) == 0, "the save holds the new data [%s]", got);
+    /* 160 bytes, the size of a saved game, in place */
+    h = T7(hle_kernel32_CreateFileA, name_for_saves("save\\saveA.rrs"), 0x40000000u, 0, 0, 4, 0x08000000u, 0);
+    CHECK(h != INV && h != 0, "handle for a full save");
+    {
+        uint32_t k;
+        for (k = 0; k < 160; k++) {
+            wr8(buf_for_saves() + k, (uint8_t)(k * 7 + 3));
+        }
+    }
+    CHECK(T5(hle_kernel32_WriteFile, h, buf_for_saves(), 160, out_for_saves(), 0) == 1 && rd32(out_for_saves()) == 160,
+          "write 160 bytes");
+    CHECK(T1(hle_kernel32_CloseHandle, h) == 1, "close the full save");
+    {
+        int same = host_read(a, got, sizeof got) == 160;
+        for (uint32_t k = 0; k < 160 && same; k++) {
+            same = (uint8_t)got[k] == (uint8_t)(k * 7 + 3);
+        }
+        CHECK(same, "the save is exactly the 160 bytes written");
+    }
+    CHECK(!host_exists("tests/hle/out/prefs/save/saveA.rrs.tmp"), "no temporary file next to the save");
+    /* a save that cannot be opened for writing is reported: a directory where the file should be */
+    g_save_reports = 0;
+    os_path_mkdir("tests/hle/out/prefs/save/blocked.RRS");
+    h = T7(hle_kernel32_CreateFileA, name_for_saves("save\\blocked.RRS"), 0x40000000u, 0, 0, 2, 0x08000000u, 0);
+    CHECK(h == INV, "a directory cannot be opened as a save");
+    CHECK(g_save_reports == 1 && g_save_report_ok == 0 && strstr(g_save_report_path, "blocked.RRS") != NULL,
+          "the failed open reports through hle_save_written (%d)", g_save_reports);
+    os_path_remove("tests/hle/out/prefs/save/blocked.RRS");
+}
 int main(void)
 {
     const char *game = "tests/hle/out/game";
@@ -233,6 +327,7 @@ int main(void)
         CHECK(T2(hle_kernel32_BuildCommDCBA, s, dcb) == 1 && rd32(dcb) == 28 &&
               rd32(dcb + 4) == 19200, "BuildCommDCBA");
     }
+    test_saves();
     T_end();
     return T_report("test_k32_file");
 }

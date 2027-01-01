@@ -11,6 +11,7 @@
 #include "options.h"
 #include "screenfilter.h"
 #include "style.h"
+#include "gamepad.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -35,10 +36,15 @@ static RrVideoEvent v_queue[256];
 static int v_qh;
 static int v_qn;
 static uint8_t v_keys[256];
+#ifndef RR_HLE_NO_SDL
+static uint8_t v_hook_keys[256]; /* a key whose press the options took: the game gets no release of it either */
+#endif
 static int v_mx;
 static int v_my;
 #ifndef RR_HLE_NO_SDL
 static void push_event(const RrVideoEvent *ev);
+static void panel_opened(void);
+static void key_handle(int vk, int down, int repeat, int alt, int scancode);
 #endif
 
 /* ---- debug console input (platform/debug_console.c): queued by its thread, applied here on the
@@ -54,6 +60,7 @@ static void dbgq_lock(void)
     while (atomic_exchange_explicit(&g_dbgq_lock, 1, memory_order_acquire)) {
     }
 }
+
 static void dbgq_unlock(void)
 {
     atomic_store_explicit(&g_dbgq_lock, 0, memory_order_release);
@@ -79,6 +86,7 @@ void rr_dbg_input_mouse(int kind, int x, int y, int button)
 {
     dbg_push(kind == 0 ? DBG_MOUSEMOVE : kind == 1 ? DBG_MOUSEDOWN : DBG_MOUSEUP, kind == 0 ? x : button, y);
 }
+
 void rr_dbg_input_char(int ch) { dbg_push(DBG_CHAR, ch & 0xff, 0); }
 void rr_dbg_input_quit(void) { dbg_push(DBG_QUIT, 0, 0); }
 
@@ -185,6 +193,7 @@ void rr_script_note_text(const char *s, int n)
     v_seen[v_seen_n++] = '\n';
     v_seen[v_seen_n] = 0;
 }
+
 static unsigned long long v_script_t0;
 static unsigned long long v_dump_seq, v_dump_last;
 static unsigned long long v_stat_last, v_stat_frames, v_stat_prev;
@@ -304,10 +313,9 @@ static void vscript_tick(void)
         switch (e->kind) {
         case 0:
         case 1:
-            v_keys[e->a & 0xff] = (uint8_t)(e->kind == 0);
-            ev.type = e->kind == 0 ? RR_VEVT_KEYDOWN : RR_VEVT_KEYUP;
-            ev.key = e->a & 0xff;
-            break;
+            key_handle(e->a & 0xff, e->kind == 0, 0, 0, 0); /* the same function as a real key */
+            continue;
+
         case 2:
             v_mx = e->a; v_my = e->b;
             ev.type = RR_VEVT_MOUSEMOVE; ev.x = e->a; ev.y = e->b;
@@ -726,6 +734,9 @@ static Uint64 v_mouse_ms;       /* when the real mouse was used last; 0 = never 
 static float v_button_alpha;    /* as last drawn */
 static int v_swallow_synthetic; /* the mouse copy of a touch that was for the options */
 static int v_wide = -1;         /* the widescreen setting the window was last shaped for */
+static int v_full = -1;         /* the full screen setting the window was last switched for */
+static int v_full_wanted = -1;  /* the setting as the window was created or last followed: only a change is acted on */
+static int v_shaped;            /* shape_window has run once */
 
 /* On a PC the button shows only while the mouse is in use. Clips are left alone. */
 static float options_alpha(void)
@@ -746,9 +757,76 @@ static int options_pointer(RrTouchKind kind, uint64_t id, float x, float y)
     int used = rr_options_pointer(kind, id, x, y);
     if (!was_open && rr_options_is_open()) {
         rr_touch_release(touch_key); /* no race button stays pressed behind the panel */
+        panel_opened();
     }
     return used;
 }
+
+/* ---- full screen on a PC ------------------------------------------------------------- */
+#ifndef __ANDROID__
+/* 1 when the stored Full screen is not applied: the tests and hidden runs ask for no full screen at start. */
+static int fullscreen_off(void)
+{
+    const char *headless = getenv("RR_VIDEO_HEADLESS");
+    return getenv("RR_WINDOW_HIDDEN") || getenv("RR_WINDOW_SIZE") || (headless && *headless && strcmp(headless, "0") != 0);
+}
+
+/* The window's aspect lock: the window's own shape while Widescreen is off, none while it is on or while full
+ * screen (SDL takes the lock off when a window goes full screen; the picture is fitted with bars instead). */
+static void lock_window(void)
+{
+    float ratio;
+    if (getenv("RR_WINDOW_SIZE") || !v_shaped || rr_options_get(RR_OPT_WIDESCREEN) || v_full > 0) {
+        SDL_SetWindowAspectRatio(v_window, 0.0f, 0.0f);
+        return;
+    }
+    ratio = (float)v_w / (float)v_h;
+    SDL_SetWindowAspectRatio(v_window, ratio, ratio);
+}
+
+/* The desktop in full screen (the desktop's own mode, never changed), or the window as it was; bars keep the
+ * picture's shape and the whole-number scaling is as it was. 0 when SDL refused. */
+static int set_fullscreen(int full)
+{
+    int prev = v_full >= 0 ? v_full : 0;
+    v_full = full;
+    if (!SDL_SetWindowFullscreen(v_window, full != 0)) {
+        fprintf(stderr, "[rr-video] full screen %d failed: %s\n", full, SDL_GetError());
+        v_full = prev;
+        lock_window();
+        return 0;
+    }
+    lock_window();
+    v_redraw = 1; /* the window's size changed behind the game: draw the new one here */
+    return 1;
+}
+
+/* Alt+Enter and the Full screen row: the setting is stored, then the window follows it. */
+static void fullscreen_toggle(void)
+{
+    int was = rr_options_get(RR_OPT_FULLSCREEN);
+    if (set_fullscreen(!was)) {
+        rr_options_set(RR_OPT_FULLSCREEN, v_full);
+    }
+    v_full_wanted = rr_options_get(RR_OPT_FULLSCREEN);
+}
+
+/* In the pump: the Full screen row changed the setting (or a file did). Only a change since the window was created
+ * is acted on: a stored value that the start guards (hidden, sized or headless run) kept from the window does not
+ * switch it on the first pump. */
+static void follow_fullscreen(void)
+{
+    int full = rr_options_get(RR_OPT_FULLSCREEN);
+    if (!v_window || v_full_wanted < 0 || full == v_full_wanted) {
+        return;
+    }
+    v_full_wanted = full;
+    if (v_full >= 0) {
+        set_fullscreen(full);
+    }
+}
+
+#endif
 
 /* Widescreen: a wider window on a PC, with the 4:3 lock off. A phone's window is the whole screen. */
 static void shape_window(void)
@@ -758,25 +836,28 @@ static void shape_window(void)
     int w;
     int h;
     float ratio;
-    if (wide == v_wide || getenv("RR_WINDOW_SIZE")) {
+    if (v_shaped && wide == v_wide) {
         return;
     }
-    if (v_wide < 0 && !wide) {
-        ratio = (float)v_w / (float)v_h;
-        SDL_SetWindowAspectRatio(v_window, ratio, ratio);
+    v_shaped = 1;
+    if (v_wide < 0 && !wide) { /* the first shape: the lock follows the setting (not while full screen) */
         v_wide = wide;
+        if (v_full == 0) {
+            lock_window();
+        }
         return;
     }
     v_wide = wide;
+    if (getenv("RR_WINDOW_SIZE")) {
+        return;
+    }
     ratio = wide ? 16.0f / 9.0f : (float)v_w / (float)v_h;
     SDL_SetWindowAspectRatio(v_window, 0.0f, 0.0f);
     if (!(SDL_GetWindowFlags(v_window) & (SDL_WINDOW_MAXIMIZED | SDL_WINDOW_FULLSCREEN))
         && SDL_GetWindowSize(v_window, &w, &h)) {
         SDL_SetWindowSize(v_window, (int)((float)h * ratio + 0.5f), h);
     }
-    if (!wide) {
-        SDL_SetWindowAspectRatio(v_window, ratio, ratio);
-    }
+    lock_window();
 #endif
 }
 
@@ -966,6 +1047,92 @@ static void follow_surface(void)
 #endif
 }
 
+/* The focus is gone (another window, Alt+Tab, a device change): nothing is held any more. */
+static void forget_held(void)
+{
+    rr_touch_release(touch_key);
+    memset(v_keys, 0, sizeof(v_keys));
+    memset(v_hook_keys, 0, sizeof(v_hook_keys));
+}
+
+/* The panel opened: every key the game believes is held is let go, so a held throttle does not stay stuck in a
+ * network race, where the game goes on behind the panel. The real releases later do no harm. */
+static void panel_opened(void)
+{
+    RrVideoEvent ev;
+    int vk;
+    memset(&ev, 0, sizeof ev);
+    ev.type = RR_VEVT_KEYUP;
+    for (vk = 0; vk < 256; vk++) {
+        if (v_keys[vk]) {
+            ev.key = vk;
+            push_event(&ev);
+            v_keys[vk] = 0u;
+        }
+    }
+    rr_gamepad_panel_took(); /* the pad is the panel's until its buttons are all up once (gamepad_sdl3.c) */
+}
+
+/* One key, from SDL or from a test script (RR_INPUT_SCRIPT): the same handling for both. F10 opens and closes the
+ * panel. While the panel is open the presses are the panel's only; a key whose press the options took (v_hook_keys)
+ * keeps its release from the game too, and rr_options_key is told of that release as well. Every other key,
+ * releases included and also while the panel is open, is the game's event as before. Alt is an ordinary key.
+ * Alt+Enter (an Enter press that is not a repeat, with Alt held: alt set) switches full screen. */
+static void key_handle(int vk, int down, int repeat, int alt, int scancode)
+{
+    RrVideoEvent ev;
+    memset(&ev, 0, sizeof ev);
+    if (vk == 0) {
+        return;
+    }
+    if (!down) {
+        if (v_hook_keys[vk & 0xff]) {
+            v_hook_keys[vk & 0xff] = 0;
+            rr_options_key(vk, 0); /* the options see the release too: F10 lets go and can open again */
+            v_keys[vk & 0xff] = 0u;
+            return;
+        }
+        ev.type = RR_VEVT_KEYUP;
+        ev.key = vk;
+        ev.scancode = scancode;
+        v_keys[vk & 0xff] = 0u;
+        push_event(&ev);
+        return;
+    }
+    if (vk == 0x79 || rr_options_is_open()) {
+        int was_open = rr_options_is_open();
+        rr_options_key(vk, 1);
+        v_hook_keys[vk & 0xff] = 1; /* the press was the options': its release is not the game's */
+        v_keys[vk & 0xff] = 0u;
+        if (!was_open && rr_options_is_open()) {
+            rr_touch_release(touch_key); /* no race button stays pressed behind the panel */
+            panel_opened();
+        }
+        return;
+    }
+    if (repeat && v_hook_keys[vk & 0xff]) {
+        return; /* a held key the options took (Done, Esc, Alt+Enter): its repeats are not the game's either */
+    }
+    if ((vk == 0x0d || vk == 0x0a) && !repeat && alt) {
+        v_hook_keys[vk & 0xff] = 1; /* Alt+Enter: the window, never the game */
+        v_keys[vk & 0xff] = 0u;
+        fullscreen_toggle();
+        return;
+    }
+    ev.type = RR_VEVT_KEYDOWN;
+    ev.key = vk;
+    ev.scancode = scancode;
+    v_keys[vk & 0xff] = 1u;
+    push_event(&ev);
+}
+
+/* A key from SDL. */
+static void key_event(const SDL_Event *e)
+{
+    key_handle(vk_from_scancode(e->key.scancode), e->type == SDL_EVENT_KEY_DOWN, e->key.repeat,
+               (e->key.mod & SDL_KMOD_ALT) != 0, (int)e->key.scancode);
+}
+
 static void sdl_handle_event(const SDL_Event *e)
 {
     RrVideoEvent ev;
@@ -983,16 +1150,13 @@ static void sdl_handle_event(const SDL_Event *e)
     if (options_mouse(e)) {
         return;
     }
+    if (e->type == SDL_EVENT_KEY_DOWN || e->type == SDL_EVENT_KEY_UP) {
+        key_event(e);
+        return;
+    }
     if (rr_options_is_open()) {
-        /* Key releases still reach the game, so no key stays pressed. */
-        if (e->type == SDL_EVENT_KEY_DOWN) {
-            if (vk_from_scancode(e->key.scancode) == 0x1b && !e->key.repeat) {
-                rr_options_back();
-            }
-            return;
-        }
         if (e->type == SDL_EVENT_TEXT_INPUT) {
-            return;
+            return; /* no typing into the game while the panel is open */
         }
     }
     if (touch_enabled() && v_in_race
@@ -1013,26 +1177,17 @@ static void sdl_handle_event(const SDL_Event *e)
         }
         break;
     case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+    case SDL_EVENT_GAMEPAD_BUTTON_UP:
         v_touch_hidden = 1;
+        if (rr_options_is_open()) { /* the pad works the panel; the game's gamepad state is empty while it is open */
+            rr_options_pad(e->gbutton.button, e->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN, SDL_GetTicks());
+        }
         break;
     case SDL_EVENT_QUIT:
         rr_options_close(); /* the game must run to handle it */
         ev.type = RR_VEVT_QUIT;
         push_event(&ev);
         break;
-    case SDL_EVENT_KEY_DOWN:
-    case SDL_EVENT_KEY_UP: {
-        int vk = vk_from_scancode(e->key.scancode);
-        if (vk == 0) {
-            break;
-        }
-        ev.type = (e->type == SDL_EVENT_KEY_DOWN) ? RR_VEVT_KEYDOWN : RR_VEVT_KEYUP;
-        ev.key = vk;
-        ev.scancode = (int)e->key.scancode;
-        v_keys[vk & 0xff] = (ev.type == RR_VEVT_KEYDOWN) ? 1u : 0u;
-        push_event(&ev);
-        break;
-    }
     case SDL_EVENT_TEXT_INPUT: {
         const char *t = e->text.text;
         size_t i;
@@ -1080,8 +1235,7 @@ static void sdl_handle_event(const SDL_Event *e)
         break;
     }
     case SDL_EVENT_WINDOW_FOCUS_LOST:
-        rr_touch_release(touch_key);
-        memset(v_keys, 0, sizeof(v_keys));
+        forget_held();
         break;
     default:
         break;
@@ -1163,6 +1317,20 @@ void rr_video_pump(void)
         sdl_handle_event(&e);
     }
     follow_surface();
+    rr_options_tick(SDL_GetTicks());
+    {
+        static int once;
+        if (!once) { /* test aid: RR_TEST_BANNER=<text> shows a banner from the start, fitted like any other */
+            const char *b = getenv("RR_TEST_BANNER");
+            once = 1;
+            if (b && *b) {
+                rr_options_banner(b, 0);
+            }
+        }
+    }
+#ifndef __ANDROID__
+    follow_fullscreen();
+#endif
     /* A menu may not draw again by itself. */
     if (!v_away && (rr_options_take_dirty() || v_redraw || options_alpha() != v_button_alpha)) {
         v_redraw = 0;
@@ -1195,7 +1363,9 @@ static int sdl_create_window(void)
         }
         v_window = SDL_CreateWindow(v_title, w, h, SDL_WINDOW_RESIZABLE |
                                     /* test aid: the real renderer and event queue, never on the screen */
-                                    (getenv("RR_WINDOW_HIDDEN") ? SDL_WINDOW_HIDDEN | SDL_WINDOW_NOT_FOCUSABLE : 0));
+                                    (getenv("RR_WINDOW_HIDDEN") ? SDL_WINDOW_HIDDEN | SDL_WINDOW_NOT_FOCUSABLE : 0) |
+                                    /* the stored Full screen: the desktop, bars on the sides, no mode change */
+                                    (rr_options_get(RR_OPT_FULLSCREEN) && !fullscreen_off() ? SDL_WINDOW_FULLSCREEN : 0));
     }
 #endif
     if (!v_window) {
@@ -1211,6 +1381,9 @@ static int sdl_create_window(void)
     SDL_AddEventWatch(app_event_watch, NULL);
 #ifndef __ANDROID__ /* text input would open the on-screen keyboard; see rr_video_text_input */
     v_wide = -1;
+    v_shaped = 0;
+    v_full = rr_options_get(RR_OPT_FULLSCREEN) && !fullscreen_off() ? 1 : 0; /* what the window was created as */
+    v_full_wanted = rr_options_get(RR_OPT_FULLSCREEN); /* the setting it was created for: no follow until it changes */
     shape_window();
     SDL_StartTextInput(v_window);
 #endif
@@ -1692,7 +1865,10 @@ void rr_video_typed(const char *text)
     if (touch_enabled()) {
         char line[160] = "";
         if (text) {
-            snprintf(line, sizeof line, "Type: %.120s_", text);
+            /* the last 120 bytes, so the end of a long text and its cursor stay visible; rr_options_banner fits it */
+            size_t n = strlen(text);
+            const char *end = n > 120u ? text + n - 120u : text;
+            snprintf(line, sizeof line, "Type: %s_", end);
         }
         rr_options_banner(line, 0);
     }

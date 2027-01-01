@@ -3,11 +3,14 @@
  * REG_EXPAND_SZ, REG_BINARY, REG_DWORD and REG_MULTI_SZ. Unknown types fail. */
 #include "k32_internal.h"
 #include "../platform/os.h"
+#include <errno.h>
 
 #define ERROR_SUCCESS 0u
 #define ERROR_FILE_NOT_FOUND 2u
 #define ERROR_INVALID_HANDLE 6u
 #define ERROR_INVALID_PARAMETER 87u
+#define ERROR_WRITE_FAULT 29u
+#define ERROR_DISK_FULL 112u
 #define ERROR_MORE_DATA 234u
 #define ERROR_NO_MORE_ITEMS 259u
 #define REG_SZ 1u
@@ -33,6 +36,7 @@ static size_t g_nkeys, g_capkeys;
 static RegValue *g_vals;
 static size_t g_nvals, g_capvals;
 static int g_reg_loaded;
+static int g_reg_no_save; /* loading failed, the file may be good: keep this run's changes in memory only */
 
 static int reg_ieq(const char *a, const char *b)
 {
@@ -379,8 +383,15 @@ static void reg_load(void)
     }
     g_reg_loaded = 1;
     reg_file_path(path, sizeof path);
+    errno = 0;
     f = fopen(path, "r");
     if (!f) {
+        /* Only a missing file is a first start. A locked, unreadable or damaged file is left alone:
+         * the next save would replace settings the player still has. */
+        if (errno != ENOENT && !(errno == 0 && !os_path_stat(path, NULL, NULL, NULL))) {
+            g_reg_no_save = 1;
+            hle_log("registry: cannot read %s (%d), settings changed now are not saved", path, errno);
+        }
         reg_seed_install();
         return;
     }
@@ -436,37 +447,125 @@ static void reg_load(void)
     reg_seed_install();
 }
 
-static void reg_save(void)
+/* One line of the file text, up to cap bytes; returns the length it needs (like snprintf). */
+static size_t reg_key_line(char *buf, size_t cap, const char *key)
 {
-    char path[4096], tmp[4096];
-    FILE *f;
-    reg_file_path(path, sizeof path);
-    snprintf(tmp, sizeof tmp, "%s.tmp", path);
-    os_path_mkdir(hle_preferences_dir());
-    f = fopen(tmp, "w");
-    if (!f) {
-        return;
+    char *h = hex_encode((const uint8_t *)key, strlen(key));
+    size_t n;
+    if (!h) {
+        return (size_t)-1;
     }
-    for (size_t i = 0; i < g_nkeys; i++) {
-        char *h = hex_encode((const uint8_t *)g_keys[i], strlen(g_keys[i]));
-        if (h) {
-            fprintf(f, "K\t%s\n", h);
-            free(h);
-        }
-    }
-    for (size_t i = 0; i < g_nvals; i++) {
-        char *hk = hex_encode((const uint8_t *)g_vals[i].key, strlen(g_vals[i].key));
-        char *hn = hex_encode((const uint8_t *)g_vals[i].name, strlen(g_vals[i].name));
-        char *hd = hex_encode(g_vals[i].data, g_vals[i].size);
-        if (hk && hn && hd) {
-            fprintf(f, "V\t%s\t%s\t%u\t%s\n", hk, hn, (unsigned)g_vals[i].type, hd);
-        }
+    n = (size_t)snprintf(buf, cap, "K\t%s\n", h);
+    free(h);
+    return n;
+}
+
+static size_t reg_value_line(char *buf, size_t cap, const RegValue *v)
+{
+    char *hk = hex_encode((const uint8_t *)v->key, strlen(v->key));
+    char *hn = hex_encode((const uint8_t *)v->name, strlen(v->name));
+    char *hd = hex_encode(v->data, v->size);
+    size_t n;
+    if (!hk || !hn || !hd) {
         free(hk);
         free(hn);
         free(hd);
+        return (size_t)-1;
     }
-    fclose(f);
-    os_path_rename(tmp, path);
+    n = (size_t)snprintf(buf, cap, "V\t%s\t%s\t%u\t%s\n", hk, hn, (unsigned)v->type, hd);
+    free(hk);
+    free(hn);
+    free(hd);
+    return n;
+}
+
+/* The whole store as the file text. NULL when memory runs out. */
+static char *reg_text(size_t *len)
+{
+    size_t total = 0, at = 0, n, i;
+    char *out;
+    for (i = 0; i < g_nkeys; i++) {
+        if ((n = reg_key_line(NULL, 0, g_keys[i])) == (size_t)-1) {
+            return NULL;
+        }
+        total += n;
+    }
+    for (i = 0; i < g_nvals; i++) {
+        if ((n = reg_value_line(NULL, 0, &g_vals[i])) == (size_t)-1) {
+            return NULL;
+        }
+        total += n;
+    }
+    out = (char *)malloc(total + 1u);
+    if (!out) {
+        return NULL;
+    }
+    for (i = 0; i < g_nkeys; i++) {
+        at += reg_key_line(out + at, total + 1u - at, g_keys[i]);
+    }
+    for (i = 0; i < g_nvals; i++) {
+        at += reg_value_line(out + at, total + 1u - at, &g_vals[i]);
+    }
+    *len = at;
+    return out;
+}
+
+/* The registry is saved again on every RegSetValueExA: the game sets many values in a row, so nothing is
+ * pushed to the disk here (fflush + ferror + fclose only: a disk sync per value would stutter on phones).
+ * The failure is written to the log once; the game's Reg* calls still report success (as before), the
+ * values stay in memory and the next save writes the whole store again. The file from before survives a
+ * failure: the new text goes to a temporary file that is renamed over it only when every write, the
+ * flush and the close were clean. */
+static void reg_save(void)
+{
+    char path[4096], tmp[4096];
+    size_t len = 0;
+    char *text;
+    FILE *f;
+    static int failed_logged; /* once per run */
+    int bad = 0;
+    if (g_reg_no_save) {
+        if (!failed_logged) {
+            failed_logged = 1;
+            hle_log("registry: not saved, the file could not be read at the start; the old file is kept");
+        }
+        return;
+    }
+    text = reg_text(&len);
+    if (!text) {
+        if (!failed_logged) {
+            failed_logged = 1;
+            hle_log("registry: not saved, out of memory; the old file is kept");
+        }
+        return;
+    }
+    reg_file_path(path, sizeof path);
+    snprintf(tmp, sizeof tmp, "%s.tmp", path);
+    os_path_mkdir(hle_preferences_dir());
+    f = fopen(tmp, "wb");
+    if (!f) {
+        bad = errno == ENOSPC ? ERROR_DISK_FULL : ERROR_WRITE_FAULT;
+    } else {
+        if (fwrite(text, 1, len, f) != len || fflush(f) != 0 || ferror(f)) {
+            bad = errno == ENOSPC ? ERROR_DISK_FULL : ERROR_WRITE_FAULT;
+        }
+        if (fclose(f) != 0 && !bad) {
+            bad = errno == ENOSPC ? ERROR_DISK_FULL : ERROR_WRITE_FAULT;
+        }
+        if (!bad && !os_path_rename(tmp, path)) {
+            bad = ERROR_WRITE_FAULT;
+        }
+    }
+    free(text);
+    if (bad) {
+        os_path_remove(tmp);
+        if (!failed_logged) {
+            failed_logged = 1;
+            hle_log("registry: not saved (%d); the old file is kept", bad);
+        }
+        return;
+    }
+    failed_logged = 0; /* saved again: a later failure is logged again, once */
 }
 
 /* Test helper: forget the in-memory registry so the next call reloads the file. */
@@ -487,6 +586,7 @@ void k32_reg_debug_reset(void)
     g_vals = NULL;
     g_nvals = g_capvals = 0;
     g_reg_loaded = 0;
+    g_reg_no_save = 0;
 }
 
 /* --------------------------------------------------------------- exports */
@@ -561,7 +661,7 @@ void hle_advapi32_RegCreateKeyExA(Cpu *c)
     uint32_t outp = karg(c, 7), dispp = karg(c, 8);
     const char *base = root_name(hkey);
     char *sub = NULL, *path;
-    int existed;
+    int existed, err;
     uint32_t h;
     reg_load();
     if (!base || !krange(outp, 4) || (dispp && !krange(dispp, 4))) {
@@ -607,7 +707,7 @@ void hle_advapi32_RegCreateKeyExA(Cpu *c)
         wr32(dispp, existed ? 2u : 1u);
     }
     if (!existed) {
-        reg_save();
+        reg_save(); /* a failed save is logged only: the game is told the key was created */
     }
     hle_ret(c, ERROR_SUCCESS, 9);
 }
@@ -703,7 +803,7 @@ void hle_advapi32_RegSetValueExA(Cpu *c)
     const char *base = root_name(hkey);
     char *name = NULL;
     uint8_t *tmp = NULL;
-    int ok;
+    int ok, err;
     reg_load();
     if (!base || reserved != 0) {
         hle_ret(c, ERROR_INVALID_PARAMETER, 6);
@@ -750,6 +850,8 @@ void hle_advapi32_RegSetValueExA(Cpu *c)
         hle_ret(c, 8, 6);
         return;
     }
+    /* The value is kept in memory. A failed save is logged once (reg_save) and the call still succeeds,
+     * as before; the next change of a setting writes the whole store again. */
     reg_save();
     hle_ret(c, ERROR_SUCCESS, 6);
 }
@@ -978,7 +1080,7 @@ void hle_advapi32_RegDeleteKeyA(Cpu *c)
     }
     key_delete_tree(path);
     free(path);
-    reg_save();
+    reg_save(); /* a failed save is logged in reg_save: the call still reports success */
     hle_ret(c, ERROR_SUCCESS, 2);
 }
 

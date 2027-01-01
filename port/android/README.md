@@ -91,6 +91,41 @@ modified by the Android work.
   the process, `allowBackup=false`, `enableOnBackInvokedCallback=false` (SDL handles Back),
   only `VIBRATE` permission.
 
+## Import rules and the video clips
+
+- The import's decisions live in plain Java with no Android types, so they are tested on a JVM:
+  `ImportRules` (which files are copied, SHA-256 of `RoadRash95.exe` with a size+mtime cache, free
+  space = bytes still to copy + reserve, the "n of m MB" text at most 4 times a second, the
+  messages), `ImportState` (one process-wide state; `decide(clipsMissing)` is a level-triggered rule
+  asked at every onCreate, onResume, picker result and end of import: picker open -> nothing; running ->
+  progress; game started -> ADDED/ADD_FAILED of adding clips or nothing; files missing -> import dialog;
+  clips missing and not declined -> question; else start the game. "Adding" means the game started in
+  this process. "Game only"/"Play without videos" set the `no_videos` preference; choosing the clips
+  clears it).
+  `AssetImporter` and `RoadRashActivity` only talk to the provider, the disk and the dialogs. One
+  dialog is a field, dismissed before another one and in `onDestroy`; the picker's open flag is
+  saved in `onSaveInstanceState`. `sGameStarted` and the `killProcess` in `onDestroy` are as before.
+- Before a byte is copied the picked `RoadRash95.exe` is hashed (SHA-256 `9e40e257...c968`, the same
+  value as `runtime/pe.c`); a different version shows "This is a different version of Road Rash..."
+  in the import dialog and offers the folder choice again. An already installed wrong exe is
+  caught the same way at the end, and `pe.c` refuses it at start (exit code 2).
+- Adding clips later: `RoadRashActivity.videoClipsMissing()` (JNI, from `android_app.c`) and
+  `addVideoClips()` open the same folder picker over the paused game. The import runs with a
+  progress dialog; the game then goes on and a message says "Video clips added." A cancel or failure returns to the running game
+  with a message; no import dialog and no second `startGame`. Saves are never touched.
+
+## Tests (JVM, no Android SDK needed)
+
+`app/src/test/java/com/roadrash/port/ImportRulesTest.java` is a plain `main` with 602 checks
+(no JUnit in the project). Run it with any JDK 17:
+
+```
+javac -d out app/src/main/java/com/roadrash/port/ImportRules.java app/src/main/java/com/roadrash/port/ImportState.java app/src/test/java/com/roadrash/port/ImportRulesTest.java
+java -cp out com.roadrash.port.ImportRulesTest
+```
+
+
+
 ## 16 KB pages and the 4 GiB guest window
 
 - ELF `LOAD` alignment: see STATUS §3; NDK r28 default and explicit linker flags, AGP

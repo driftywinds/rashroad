@@ -31,11 +31,17 @@ Install updates over the old version: uninstalling can delete your saved games.
 
 ### Options
 Tap the small dash gauge; drag it to move it.
+On a PC: the gauge shows while the mouse is in use, and **F10** opens and closes the panel without a mouse.
+In the panel the arrow keys move through the rows and then Done, left/right change a slider by 5, the screen
+filter and the switches, Enter or Space activates, Tab changes the page and Esc goes back. With a gamepad, while
+the panel is open, the D-pad, A, B, LB and RB do the same (a held direction repeats). No key or pad button
+reaches the game while the panel is open. **Alt+Enter** switches to full screen and back on a PC.
 - **Video**
+  - **Full screen** (PC): the desktop in full screen, unchanged, with bars on the sides. Off by default; also Alt+Enter.
   - **Widescreen** (experimental): races show more of the roadside. Menus and clips keep their shape.
   - **Screen filter**: Sharp, Scanlines, CRT or CRT curved, with a preview. Off by default.
 - **Audio**: volume for everything, music and game sounds.
-- **Controls**: move and resize every touch button.
+- **Controls**: move and resize every touch button. On a PC it also names the key that opens the panel.
 - **Export**: on Android copies all saved games, or the log for a problem report, to `Download/Road Rash`
   (Android 10 or newer; older versions can share the log). On a PC both are put in the save folder, which opens.
 

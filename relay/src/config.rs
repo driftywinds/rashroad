@@ -93,12 +93,19 @@ fn number<F: Fn(&str) -> Option<String>>(
     }
 }
 
-/// Port the healthcheck connects to: the port of RELAY_BIND on the local machine.
+/// Address the healthcheck connects to on the local machine: the bound address, or, when
+/// the relay listens on every address of its family, the loopback address of that family.
 pub fn healthcheck_addr(bind: SocketAddr) -> SocketAddr {
-    SocketAddr::new(
-        std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST),
-        bind.port(),
-    )
+    let ip = match bind.ip() {
+        std::net::IpAddr::V4(v4) if v4.is_unspecified() => {
+            std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST)
+        }
+        std::net::IpAddr::V6(v6) if v6.is_unspecified() => {
+            std::net::IpAddr::V6(std::net::Ipv6Addr::LOCALHOST)
+        }
+        ip => ip,
+    };
+    SocketAddr::new(ip, bind.port())
 }
 
 impl Config {
@@ -146,8 +153,25 @@ mod tests {
         assert_eq!(c.max_clients, 5);
         assert_eq!(c.max_per_ip, 2);
         assert_eq!(c.log_filter, "debug");
-        assert_eq!(healthcheck_addr(c.bind).to_string(), "127.0.0.1:9000");
+        // RELAY_BIND [::]:9000 listens on every IPv6 address: the healthcheck asks the IPv6
+        // loopback. (Before: 127.0.0.1:9000, which a socket bound to :: without
+        // IPV6_V6ONLY still answers; with IPV6_V6ONLY it would not.)
+        assert_eq!(healthcheck_addr(c.bind).to_string(), "[::1]:9000");
         assert!(!format!("{c:?}").contains("pw"));
+    }
+
+    #[test]
+    fn healthcheck_asks_the_bound_address() {
+        // A relay on one specific address is only reachable there: the loopback would fail.
+        let bind: SocketAddr = "203.0.113.10:7995".parse().unwrap();
+        assert_eq!(healthcheck_addr(bind), bind);
+        let bind: SocketAddr = "[2001:db8::10]:7995".parse().unwrap();
+        assert_eq!(healthcheck_addr(bind), bind);
+        // Listening on every address of a family: loopback of the same family.
+        let bind: SocketAddr = "0.0.0.0:7995".parse().unwrap();
+        assert_eq!(healthcheck_addr(bind).to_string(), "127.0.0.1:7995");
+        let bind: SocketAddr = "[::]:7995".parse().unwrap();
+        assert_eq!(healthcheck_addr(bind).to_string(), "[::1]:7995");
     }
 
     #[test]

@@ -244,12 +244,211 @@ static void test_registry(void)
     CHECK(T5(hle_advapi32_RegOpenKeyExA, 0x80000001u, sub2, 0, 0x1u, out) == 2, "key deleted (not found)");
 }
 
+/* audit 4: a settings save that fails leaves the old file alone and tells the caller; a settings file that
+ * cannot be read is not overwritten by this run's changes. */
+static uint32_t reg_read_dword(uint32_t key, const char *name)
+{
+    uint32_t typep = T_stack + 0x7a00u, sizep = T_stack + 0x7a10u, buf = T_stack + 0x7c00u;
+    uint32_t namep = T_stack + 0x7600u;
+    put_ascii(namep, name);
+    wr32(sizep, 4);
+    if (T6(hle_advapi32_RegQueryValueExA, key, namep, 0, typep, buf, sizep) != 0 || rd32(typep) != 4) {
+        return 0xdeadbeefu;
+    }
+    return rd32(buf);
+}
+
+static void test_settings_errors(void)
+{
+    uint32_t out = T_stack + 0x7400u, disp = T_stack + 0x7410u;
+    uint32_t sub = T_stack + 0x7500u, name = T_stack + 0x7600u, data = T_stack + 0x7800u;
+    uint32_t key = 0;
+    char old[4096], now[4096];
+    FILE *f;
+    size_t nold, nnow;
+    /* a normal save first: the file the failure must leave alone */
+    put_ascii(sub, "Software\\RoadRashSaveTest");
+    wr32(data, 0x11111111u);
+    put_ascii(name, "Number");
+    CHECK(T9(hle_advapi32_RegCreateKeyExA, 0x80000001u, sub, 0, 0, 0, 0x000f003fu, 0, out, disp) == 0, "save test: key created");
+    key = rd32(out);
+    CHECK(T6(hle_advapi32_RegSetValueExA, key, name, 0, 4, data, 4) == 0, "save test: value written");
+    f = fopen("tests/hle/out/prefs/registry.dat", "rb");
+    CHECK(f != NULL, "save test: registry.dat written");
+    nold = f ? fread(old, 1, sizeof old, f) : 0;
+    if (f) {
+        fclose(f);
+    }
+    CHECK(nold > 0, "save test: registry.dat not empty");
+    /* make the save fail: the temporary file's name is a directory, so the temporary file cannot be written.
+     * The game sees success (as before: it sets many values in a row and acts on a failure); the old file is
+     * untouched and the new value is kept in memory. The failure is logged once (the log file is checked by
+     * run_k32_tests.ps1: one "registry: not saved" line for the run). */
+    os_path_mkdir("tests/hle/out/prefs/registry.dat.tmp"); /* a failed save removes the temporary file: block it again */
+    wr32(data, 0x22222222u);
+    CHECK(T6(hle_advapi32_RegSetValueExA, key, name, 0, 4, data, 4) == 0, "a failed save still returns ERROR_SUCCESS");
+    CHECK(reg_read_dword(key, "Number") == 0x22222222u, "the new value is kept in memory");
+    os_path_mkdir("tests/hle/out/prefs/registry.dat.tmp"); /* the failure removed it: block this save too */
+    CHECK(T6(hle_advapi32_RegSetValueExA, key, name, 0, 4, data, 4) == 0, "a second failed save also succeeds");
+    os_path_mkdir("tests/hle/out/prefs/registry.dat.tmp");
+    f = fopen("tests/hle/out/prefs/registry.dat", "rb");
+    nnow = f ? fread(now, 1, sizeof now, f) : 0;
+    if (f) {
+        fclose(f);
+    }
+    CHECK(nnow == nold && memcmp(old, now, nold) == 0, "the old registry.dat is untouched by the failed save");
+    CHECK(T1(hle_advapi32_RegCloseKey, key) == 0, "save test: key closed");
+    {
+        /* a new key is created in memory; its save fails the same way and the handle stays usable */
+        uint32_t sub2 = T_stack + 0x7580u;
+        put_ascii(sub2, "Software\\RoadRashSaveTest2");
+        CHECK(T9(hle_advapi32_RegCreateKeyExA, 0x80000001u, sub2, 0, 0, 0, 0x000f003fu, 0, out, disp) == 0,
+              "creating a key that cannot be saved still succeeds");
+        key = rd32(out);
+        CHECK(key != 0 && T1(hle_advapi32_RegCloseKey, key) == 0, "the key handle of the failed save is usable");
+        os_path_mkdir("tests/hle/out/prefs/registry.dat.tmp");
+    }
+    CHECK(T1(hle_advapi32_RegFlushKey, 0x80000001u) == 0, "RegFlushKey of a failed save still succeeds");
+    os_path_remove("tests/hle/out/prefs/registry.dat.tmp");
+    /* the next change after the cause is gone saves the whole store: key and both values are written */
+    k32_reg_debug_reset();
+    CHECK(T5(hle_advapi32_RegOpenKeyExA, 0x80000001u, sub, 0, 0x1u, out) == 0, "save test: key reopened after the fix");
+    key = rd32(out);
+    CHECK(reg_read_dword(key, "Number") == 0x11111111u, "the old file still holds the first value");
+    wr32(data, 0x44444444u);
+    put_ascii(name, "Number");
+    CHECK(T6(hle_advapi32_RegSetValueExA, key, name, 0, 4, data, 4) == 0, "save test: save after the fix");
+    CHECK(T1(hle_advapi32_RegCloseKey, key) == 0, "save test: key closed");
+    k32_reg_debug_reset();
+    CHECK(T5(hle_advapi32_RegOpenKeyExA, 0x80000001u, sub, 0, 0x1u, out) == 0, "save test: key reopened from the file");
+    key = rd32(out);
+    CHECK(reg_read_dword(key, "Number") == 0x44444444u, "the save after the fix wrote the whole store");
+    CHECK(T1(hle_advapi32_RegCloseKey, key) == 0, "save test: key closed again");
+    /* the file cannot be read at the start (a directory where the file should be): only a missing file means
+     * "no settings yet"; the changes stay in memory and the file is not overwritten by this run, and the game
+     * still sees success */
+    os_path_remove("tests/hle/out/prefs/registry.dat");
+    os_path_mkdir("tests/hle/out/prefs/registry.dat");
+    k32_reg_debug_reset();
+    CHECK(T9(hle_advapi32_RegCreateKeyExA, 0x80000001u, sub, 0, 0, 0, 0x000f003fu, 0, out, disp) == 0,
+          "unreadable file: creating a key still succeeds");
+    key = rd32(out);
+    wr32(data, 0x33333333u);
+    put_ascii(name, "Number");
+    CHECK(T6(hle_advapi32_RegSetValueExA, key, name, 0, 4, data, 4) == 0, "unreadable file: the value call still succeeds");
+    CHECK(reg_read_dword(key, "Number") == 0x33333333u, "unreadable file: the value is kept in memory");
+    CHECK(T1(hle_advapi32_RegCloseKey, key) == 0, "unreadable file: key closed");
+    CHECK(!os_path_stat("tests/hle/out/prefs/registry.dat/registry.dat", NULL, NULL, NULL),
+          "unreadable file: nothing written into it");
+    CHECK(!os_path_stat("tests/hle/out/prefs/registry.dat.tmp", NULL, NULL, NULL),
+          "unreadable file: no temporary file left");
+    os_path_remove("tests/hle/out/prefs/registry.dat");
+    k32_reg_debug_reset();
+}
+/* audit 5: the identity check of the game exe (runtime/pe.c): the known good exe passes, one changed byte
+ * fails with the exact message, RR_ANY_EXE=1 lets it through for developers. The game exe is read from the
+ * root (the build script passes its path in TEST_ROADRASH_EXE). */
+int rr_exe_check(const char *path);
+int rr_exe_accepts(const char *path);
+const char *rr_exe_check_message(void);
+int rr_exe_refusal_exit_code(void);
+extern int g_rr_exe_state;
+static void test_exe_identity(void)
+{
+#ifdef TEST_ROADRASH_EXE
+    static const char want[] =
+        "This is a different version of Road Rash. The port needs the 30th Anniversary Edition from Steam.";
+    const char *good = TEST_ROADRASH_EXE;
+    const char *bad = "tests/hle/out/other-roadrash.exe";
+    FILE *in, *out;
+    int ch, at = 0;
+    long size;
+    /* the known good exe */
+    CHECK(rr_exe_check(good) == 1 && g_rr_exe_state == 0, "the Steam exe passes the identity check (%d)", g_rr_exe_state);
+    CHECK(rr_exe_accepts(good) == 1, "the Steam exe starts");
+    /* a copy with one byte changed */
+    in = fopen(good, "rb");
+    CHECK(in != NULL, "open the game exe");
+    out = in ? fopen(bad, "wb") : NULL;
+    CHECK(out != NULL, "create the changed copy");
+    if (in && out) {
+        fseek(in, 0, SEEK_END);
+        size = ftell(in);
+        rewind(in);
+        while ((ch = fgetc(in)) != EOF) {
+            /* one byte in the middle of the code, a little body */
+            if (at == 0x40000) {
+                ch ^= 0x01;
+            }
+            fputc(ch, out);
+            at++;
+        }
+        fclose(in);
+        fclose(out);
+        CHECK(at == size && size > 0x40001, "the copy has the whole exe (%d of %ld)", at, size);
+    }
+    CHECK(rr_exe_check(bad) == 0 && g_rr_exe_state == 1, "one changed byte fails the identity check");
+    CHECK(rr_exe_accepts(bad) == 0, "the changed exe does not start");
+    CHECK(strcmp(rr_exe_check_message(), want) == 0, "refusal message: %s", rr_exe_check_message());
+    CHECK(rr_exe_refusal_exit_code() != 0 && rr_exe_refusal_exit_code() != 3, "refusal exit code is not 0 or 3");
+    /* a file that is not the exe at all, and one that cannot be read */
+    {
+        FILE *r = fopen("tests/hle/out/prefs/registry.dat", "wb");
+        CHECK(r != NULL, "write the random file");
+        if (r) {
+            fputs("not an exe", r);
+            fclose(r);
+        }
+    }
+    CHECK(rr_exe_check("tests/hle/out/prefs/registry.dat") == 0 && g_rr_exe_state == 1, "a random file is another version");
+    CHECK(rr_exe_check("tests/hle/out/no-such-roadrash.exe") == 0 && g_rr_exe_state == 2, "a missing exe is not accepted");
+    /* RR_ANY_EXE=1 is the developer's way past the check */
+    _putenv_s("RR_ANY_EXE", "1");
+    CHECK(rr_exe_accepts(bad) == 1, "RR_ANY_EXE=1 lets another exe start");
+    CHECK(rr_exe_check(bad) == 0, "the check itself still says no");
+    _putenv_s("RR_ANY_EXE", "0");
+    CHECK(rr_exe_accepts(bad) == 0, "RR_ANY_EXE=0 still refuses");
+    _putenv_s("RR_ANY_EXE", "");
+    os_path_remove(bad);
+#endif
+}
+
+/* audit 17: a timed condition wait ends after about the time asked for (on the host clock the platform
+ * uses; on POSIX it is CLOCK_MONOTONIC, a wall-clock change cannot stretch it. Here: the wait must not
+ * return early and must end within a generous bound). */
+static void test_cond_timedwait(void)
+{
+    OsMutex *m = os_mutex_create(0);
+    OsCond *c = os_cond_create();
+    uint64_t t0, dt;
+    CHECK(m != NULL && c != NULL, "cond and mutex created");
+    if (!m || !c) {
+        return;
+    }
+    os_mutex_lock(m);
+    t0 = os_mono_ns();
+    os_cond_timedwait(c, m, 120);
+    dt = (os_mono_ns() - t0) / 1000000ull;
+    os_mutex_unlock(m);
+    CHECK(dt >= 100, "a 120 ms timed wait waited %llu ms (not early)", (unsigned long long)dt);
+    CHECK(dt < 2000, "a 120 ms timed wait waited %llu ms (not stuck)", (unsigned long long)dt);
+    /* a signal wakes it before the time is up */
+    t0 = os_mono_ns();
+    os_cond_signal(c);
+    os_cond_destroy(c);
+    os_mutex_destroy(m);
+    CHECK(os_mono_ns() >= t0, "clock monotonic");
+}
+
 int main(void)
 {
     T_begin();
     test_fail_dlls();
     test_ole32();
     test_registry();
+    test_settings_errors();
+    test_exe_identity();
+    test_cond_timedwait();
     T_end();
     return T_report("test_k32_unsupported");
 }

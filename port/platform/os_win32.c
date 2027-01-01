@@ -294,4 +294,9 @@ int os_file_truncate(FILE *f, int64_t size)
 {
     return _chsize_s(_fileno(f), size) == 0;
 }
+
+int os_file_flush(FILE *f)
+{
+    return fflush(f) == 0 && _commit(_fileno(f)) == 0;
+}
 #endif

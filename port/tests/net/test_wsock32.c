@@ -2,6 +2,7 @@
  * WSOCK32 imports are registered at fixed stub addresses and called with a guest stack. Bytes of
  * WSADATA, sockaddr_in and hostent are checked exactly. RR_NET is forced to "lan" (default). */
 #include "../audio/support.h"
+#include "../../platform/net.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -421,6 +422,36 @@ int main(void)
     VT_CHECK(vt_call0(c, FN_CLEANUP) == SOCKET_ERROR);
     VT_CHECK(geterr(c) == 10093u);
 
+    /* audit 10: a socket made in LAN mode records its transport. When the transport changes (to off here),
+     * closesocket of that socket closes the LAN socket itself (through rr_net_lan_close), not a relay
+     * descriptor of the same number: rr_net_close under OFF would be a LAN close by number too, so this
+     * checks that the socket record remembers the mode and the close still succeeds under another mode */
+    {
+        extern int rr_relay_close_sock(int fd);
+        extern int rr_relay_pending(int fd);
+        extern void rr_wsock32_transport_changed(void);
+        uint32_t sL, sL2;
+        set_env("RR_NET=lan");
+        rr_net_stop();
+        rr_wsock32_transport_changed();
+        VT_CHECK(vt_call2(c, FN_STARTUP, 0x101, WSDATA_ADDR) == 0);
+        sL = vt_call3(c, FN_SOCKET, 2, 2, 0);
+        sL2 = vt_call3(c, FN_SOCKET, 2, 2, 0);
+        VT_CHECK(sL >= 0 && sL2 >= 0 && sL != sL2);
+        VT_CHECK(rr_net_mode() == RR_NET_LAN);
+        /* the transport is stopped and the mode forgotten without closing the game's socket records */
+        rr_net_stop();
+        VT_CHECK(rr_net_mode() == RR_NET_OFF);
+        VT_CHECK(vt_call1(c, FN_CLOSE, sL) == 0 && geterr(c) == 0);
+        VT_CHECK(vt_call1(c, FN_CLOSE, sL2) == 0 && geterr(c) == 0);
+        VT_CHECK(vt_call0(c, FN_CLEANUP) == 0);
+        /* a descriptor the relay does not have is refused by the relay layer, not indexed */
+        VT_CHECK(rr_relay_close_sock(64) == -10038);
+        VT_CHECK(rr_relay_pending(-1) == -10038);
+    }
+
+    /* audit 11 (the log line itself) is checked by tests/net_ui/run_tests.ps1 on the log a short run writes
+     * with RR_LOG_NET unset: no packet bytes, LAN addresses as a.x.x.d; the lines of the first packets stay. */
     printf("test_wsock32: %d checks, %d failures\n", vt_checks, vt_failures);
     return vt_failures ? 1 : 0;
 }

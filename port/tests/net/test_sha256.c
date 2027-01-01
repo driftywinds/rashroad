@@ -290,9 +290,70 @@ static void rfc4231(void)
     CHECK(strcmp(hex, "9b09ffa71b942fcb27635fbcd5b0e944bfdc63644f0713938a7f51535c3a35e2") == 0);
 }
 
+/* audit 15: DELIVER with the 1-byte payload the protocol allows (22 bytes: 21 header + 1). */
+static void deliver_short(void)
+{
+    uint8_t m[40] = {0};
+    const uint8_t *pl = NULL;
+    uint32_t sip = 0;
+    uint16_t sp = 0, dp = 0;
+    int r;
+    memcpy(m, "RRL1", 4);
+    m[4] = 0x85; /* M_DELIVER */
+    memcpy(m + 5, S_DEFAULT, 8);
+    m[13] = 10; m[14] = 77; m[15] = 0; m[16] = 2; /* source 10.77.0.2 */
+    m[17] = 0x1b; m[18] = 0x53; /* source port */
+    m[19] = 0x1b; m[20] = 0x58; /* destination port */
+    m[21] = 0x42;              /* the one payload byte */
+    r = rr_relay_dec_deliver(m, 22, S_DEFAULT, &sip, &sp, &dp, &pl);
+    CHECK(r == 1 && pl == m + 21 && pl[0] == 0x42 && sip == 0x0a4d0002u && sp == 0x1b53 && dp == 0x1b58);
+    CHECK(rr_relay_dec_deliver(m, 21, S_DEFAULT, &sip, &sp, &dp, &pl) == -1); /* no payload byte at all */
+    CHECK(rr_relay_dec_deliver(m, 23, S_DEFAULT, &sip, &sp, &dp, &pl) == 2);  /* two bytes */
+    m[4] = 0x84;
+    CHECK(rr_relay_dec_deliver(m, 22, S_DEFAULT, &sip, &sp, &dp, &pl) == -1); /* not a DELIVER */
+}
+
+/* audit 10: every rr_relay_* that takes a descriptor refuses one outside the 64 virtual sockets with the
+ * same error the LAN side gives (WSAENOTSOCK), before its table is indexed. */
+int rr_relay_close_sock(int fd);
+int rr_relay_bind(int fd, uint32_t ip, uint16_t port);
+int rr_relay_connect(int fd, uint32_t ip, uint16_t port);
+int rr_relay_local(int fd, uint32_t *ip, uint16_t *port);
+int rr_relay_broadcast(int fd, int on);
+int rr_relay_send(int fd, const void *data, int len, uint32_t dip, uint16_t dport);
+int rr_relay_pending(int fd);
+int rr_relay_recv(int fd, void *buf, int cap, uint32_t *ip, uint16_t *port);
+static void relay_range(void)
+{
+    static const int bad[] = {-1, -2147483647 - 1, 64, 65, 1000, 65535, 2147483647};
+    uint8_t buf[16];
+    uint32_t ip = 0;
+    uint16_t port = 0;
+    int i;
+    for (i = 0; i < (int)(sizeof bad / sizeof bad[0]); i++) {
+        int fd = bad[i];
+        CHECK(rr_relay_pending(fd) == -10038);  /* read first: a write past the table would crash here */
+        CHECK(rr_relay_recv(fd, buf, sizeof buf, &ip, &port) == -10038);
+        CHECK(rr_relay_send(fd, "x", 1, 0x0a4d0002u, 7000) == -10038);
+        CHECK(rr_relay_close_sock(fd) == -10038);
+        CHECK(rr_relay_bind(fd, 0, 0) == -10038);
+        CHECK(rr_relay_connect(fd, 0x0a4d0002u, 7000) == -10038);
+        CHECK(rr_relay_local(fd, &ip, &port) == -10038);
+        CHECK(rr_relay_broadcast(fd, 1) == -10038);
+    }
+    /* ids that pass a plain "fd < 0 || fd >= 64" test but are not numbers the old relay code let through
+     * (an unsigned conversion or a negative value): refused too, never indexing the table */
+    CHECK(rr_relay_pending(-64) == -10038);
+    CHECK(rr_relay_close_sock(64) == -10038);
+    /* the LAN transport's descriptors are not relay sockets either: the socket layer (hle/wsock32.c) gives a
+     * relay socket only its own 0..63, the mode saved with the socket decides which transport closes it */
+}
+
 int main(int argc, char **argv)
 {
     rfc4231();
+    deliver_short();
+    relay_range();
     if (argc > 1) {
         vectors(argv[1]);
     }

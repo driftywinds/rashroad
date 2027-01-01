@@ -130,6 +130,14 @@ int rr_net_close(int fd)
     return g_mode == RR_NET_RELAY ? rr_relay_close_sock(fd) : rr_net_lan_close_fd(fd);
 }
 
+/* Closes a socket of the LAN transport directly, whatever mode is active now: wsock32.c closes a socket
+ * that was made in LAN mode before the game changed transport, and the relay's descriptor numbers
+ * (0..63) must not be taken for the old LAN socket (platform/net.h). */
+int rr_net_lan_close(int fd)
+{
+    return rr_net_lan_close_fd(fd);
+}
+
 int rr_net_bind(int fd, uint32_t ip, uint16_t port)
 {
     if (fd < 0) {

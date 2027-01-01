@@ -75,9 +75,29 @@ Named "Road Rash" (the game names its own window DigitalVideo), with the icon of
 ## Options panel
 Drawn over the finished picture; the game's code and data are untouched. To add an option, add a value to
 `RrOption` and a row to `g_rows` in `platform/options.c`.
-Its pages are tabs: Video (widescreen, screen filter), Audio (three volumes), Controls (touch buttons; on a PC too, where they only show in the editor) and
+Its pages are tabs: Video (full screen, widescreen, screen filter), Audio (three volumes), Controls (touch buttons; on a PC too, where they only show in the editor) and
 Export (saves and log). On a PC Export log writes `road-rash-log.txt` to the save folder and opens it: the file that
 `play.ps1` or the launcher sends stderr to (`os_log_path`), and the run before. Without such a file it says so. It opens on the tab used last in this run.
+
+On a PC the panel can be used without a mouse: F10 opens and closes it, up/down move through the rows and then Done,
+left/right change sliders by 5, step the screen filter and toggle switches, Enter/Space activate, Tab changes the
+page, Esc goes back. F10 was chosen because the game's key table has no F10; its one GetAsyncKeyState only asks for R.
+While the panel is open no key or pad button reaches the game (the keys the game held are let go when it opens, so
+a held throttle does not stick in a network race). With a pad, once the panel is open, the D-pad and A, B, LB, RB
+and the held directions repeat work the same way; the game reads no button, trigger or stick from it while the panel
+is open and until every button is up once after it closes. The pad has no opener of its own (the game uses Back and
+Start itself): F10, the mouse or a touch open the panel. The touch layout page is pointer only; Esc or B leaves it.
+The Controls tab names F10 on a PC.
+The banner at the top (`rr_options_banner`) is measured first: too wide it breaks at the last space at 60 % or more;
+the text is made safe (`rr_style_safe`): ASCII as it is, one `?` per other character.
+
+Full screen (`fullscreen=<0|1>`, off by default) is the first row of Video on a PC and Alt+Enter switches it too; the
+value is stored. It uses the desktop's mode, unchanged; bars keep the picture's shape and the whole-number scaling
+is as before. It is not applied at start when `RR_WINDOW_HIDDEN`, `RR_WINDOW_SIZE` or `RR_VIDEO_HEADLESS` is set.
+The row is not built for Android.
+
+Over a race in a network session the game goes on behind the panel and the panel says "The race goes on behind this!".
+Over the port's own dialogs (`hle/net_dialog.c`) the panel can open too and then has the input; the dialog closes it.
 
 Screen filters (`platform/screenfilter.c`, `screen_filter=<0..4>` in `port_options.txt`, off by default) change only how
 the finished picture reaches the screen: Sharp, Scanlines, CRT, CRT curved. They are not shader programs but plain

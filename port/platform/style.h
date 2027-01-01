@@ -2,13 +2,39 @@
  * player's game folder at run time. Without them a bundled font and a plain backdrop are used. */
 #ifndef RR_PLATFORM_STYLE_H
 #define RR_PLATFORM_STYLE_H
-#ifndef RR_HLE_NO_SDL
+#include <stddef.h>
+/* RR_STYLE_PURE (style.c's text functions for the tests): no SDL here, the drawing below is not there. */
+#if !defined(RR_HLE_NO_SDL) && !defined(RR_STYLE_PURE)
 #include <SDL3/SDL.h>
+#define RR_STYLE_DRAW 1
+#endif
 
+#if defined(RR_STYLE_DRAW) || defined(RR_STYLE_PURE)
 typedef struct { float x, y, w, h; } RrBox;
 typedef enum { RR_FACE_TITLE, RR_FACE_BOLD, RR_FACE_BODY, RR_FACES } RrFace;
 
+/* A text for the options banner, laid out without drawing it. lines: 1 = as it is, 2 = broken at the last space;
+ * scale: the size of the text relative to its normal size. */
+/* text: made safe for the faces. lines: 1 = as it is, 2 = two lines, the first being text[0..brk) and the second
+ * (from its first character) text[brk + after_space), where the space at text[brk] is the break; for a cut word
+ * text[brk] is the first character of line 2. scale: the size of the text relative to its normal size. */
+typedef struct { char text[512]; int lines; float scale; size_t brk; } RrBannerFit;
+
+/* The banner's layout (see rr_style_fit_banner): the text made safe for the face, then measured with width_fn. */
+void rr_style_fit_banner(const char *in, float normal, float room, float (*width_fn)(const char *, float),
+                         RrBannerFit *out);
+/* The text as the faces draw it: ASCII stays, every other character (UTF-8) becomes one '?', and an invalid byte
+ * is one '?' too. Returns the length of out; out has cap bytes. */
+size_t rr_style_safe(const char *in, char *out, size_t cap);
+#endif
+
+#ifdef RR_STYLE_DRAW
 extern const SDL_FColor rr_orange, rr_mint, rr_yellow, rr_faint;
+
+/* The width of rr_style_safe(text), in units of size. */
+float rr_style_text_width(RrFace face, const char *s, float size);
+/* Draws rr_style_safe(s). */
+void rr_style_utext(SDL_Renderer *r, RrFace face, const char *s, float x, float mid, float size, SDL_FColor col);
 
 /* Before anything else is drawn; h = window height in pixels. */
 void rr_style_prepare(SDL_Renderer *r, int h);

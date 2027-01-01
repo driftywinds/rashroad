@@ -763,6 +763,14 @@ void hle_kernel32_DeviceIoControl(Cpu *c)
 }
 
 /* ------------------------------------------------------------- close etc. */
+/* The game's saved games: the path ends in .RRS (any case). */
+static int path_is_save(const char *p)
+{
+    size_t n = strlen(p);
+    return n > 4u && p[n - 4u] == '.' && (p[n - 3u] | 32) == 'r' && (p[n - 2u] | 32) == 'r' &&
+           (p[n - 1u] | 32) == 's';
+}
+
 void hle_kernel32_CloseHandle(Cpu *c)
 {
     uint32_t h = karg(c, 0);
@@ -778,6 +786,11 @@ void hle_kernel32_CloseHandle(Cpu *c)
         }
         if (kf->fp) {
             int ok = !ferror(kf->fp);
+            /* a save is pushed to the disk before it is closed, so a write that only fails on the way to the
+             * disk is reported as a failed save: the game still holds the 160 bytes it wrote */
+            if (kf->writable && path_is_save(kf->path)) {
+                ok = os_file_flush(kf->fp) && ok;
+            }
             ok = fclose(kf->fp) == 0 && ok;
             if (kf->writable) {
                 hle_save_written(kf->path, ok);

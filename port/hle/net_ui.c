@@ -208,7 +208,13 @@ int rr_netui_unescape(const char *in, char *out, size_t cap)
     while (*in) {
         unsigned v = (unsigned char)*in++;
         if (v == '%') {
-            int hi = hexval(in[0]), lo = hexval(in[1]);
+            int hi, lo;
+            /* a % at the very end of the text is not an escape: in[1] past the terminator is not read */
+            if (in[0] == 0) {
+                return 0;
+            }
+            hi = hexval(in[0]);
+            lo = in[1] == 0 ? -1 : hexval(in[1]);
             if (hi < 0 || lo < 0) {
                 return 0;
             }

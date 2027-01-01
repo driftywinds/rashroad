@@ -1,7 +1,14 @@
 # Android asset plan (owner: android)
 
-> Update: the app now also imports `VIDEO/*.AVI` (59 files, about 300 MB) and plays them. The `.MP4` files and
+> Update: the app now also imports `VIDEO/*.AVI` (59 files, 310,021,274 B) and plays them. The `.MP4` files and
 > `VIDEO_UP/` are skipped. `COPY_VIDEOS` no longer exists.
+>
+> Import rules as implemented (2027-01, `port/android/.../ImportRules.java`, JVM-tested): the 284 game files
+> (181,289,717 B) and the 59 `VIDEO/*.AVI` clips (310,021,274 B) are copied; `RoadRash95.exe` is checked by
+> SHA-256 against the Steam 30th Anniversary Edition before copying; free space before copying must hold the bytes
+> still needed (already-copied same-size files are skipped) plus `50 MiB + 33 MiB` reserve, and copying stops with
+> "not enough free space" if a size was unknown and the room runs out. The importer reads `VIDEO` top-level only;
+> `.AVI` in `VIDEO/RAT`, `VIDEO/SPORT` and `VIDEO/SUPER` are not played by the port and are not copied.
 
 All sizes are measured from `re/assets/inventory.csv` (454 files, 3,393,187,782 bytes =
 3.16 GiB; `re/assets/inventory_summary.txt` totals agree). 1 MiB = 1,048,576 bytes.

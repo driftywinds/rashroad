@@ -87,7 +87,8 @@ typedef struct {
     Page page;
     int host;    /* the player picked Host, not Join */
     int choice;  /* PAGE_KIND: 0 local network, 1 online server, 2 Back; READY and GAMES: B_*; CODE: the button */
-    int field;   /* PAGE_SERVER: F_* */
+    int field;   /* PAGE_SERVER: F_*; Pass Paste and Clear */
+    int at_tool; /* PAGE_SERVER: -1 = the field, else the tool (Paste, Clear) with the arrow on it */
     Box p;
     Box row[3];  /* PAGE_KIND: the two choices; PAGE_SERVER: the three fields */
     Box tool[2]; /* PAGE_SERVER: Paste and Clear of the selected field */
@@ -444,7 +445,7 @@ static void draw_server(const Dialog *d, void *saved)
     char dots[PASSWORD_MAX + 2];
     size_t i, n = 0;
     modal_page(saved, &d->p, "Online server");
-    field_row(&d->row[0], "Server address", g_server, DEFAULT_SERVER, d->field == F_SERVER);
+    field_row(&d->row[0], "Server address", g_server, DEFAULT_SERVER, d->field == F_SERVER && d->at_tool < 0);
     for (i = 0; g_password[i]; i++) {
         if (((unsigned char)g_password[i] & 0xc0u) != 0x80u) {
             n++; /* one dot per character */
@@ -452,14 +453,18 @@ static void draw_server(const Dialog *d, void *saved)
     }
     memset(dots, '*', n);
     dots[n] = 0;
-    field_row(&d->row[1], "Password", dots, "Leave empty if the server has none", d->field == F_PASSWORD);
-    field_row(&d->row[2], "Your name", g_name, "What the others see", d->field == F_NAME);
+    field_row(&d->row[1], "Password", dots, "Leave empty if the server has none", d->field == F_PASSWORD && d->at_tool < 0);
+    field_row(&d->row[2], "Your name", g_name, "What the others see", d->field == F_NAME && d->at_tool < 0);
     if (d->field <= F_NAME) {
         static const char *const label[2] = { "Paste", "Clear" };
         for (i = 0; i < 2; i++) {
             const Box *b = &d->tool[i];
-            gdi_ui_shade(b->l, b->t + 2, b->r, b->b - 2, 110);
-            modal_text(b, label[i], COL_TEXT, DT_CENTER_LINE);
+            int sel = d->at_tool == (int)i;
+            gdi_ui_shade(b->l, b->t + 2, b->r, b->b - 2, sel ? 130 : 110);
+            if (sel) {
+                modal_arrow(b->l - 16, (b->t + b->b) / 2); /* as the buttons of the other pages */
+            }
+            modal_text(b, label[i], sel ? COL_SEL : COL_TEXT, DT_CENTER_LINE);
         }
     }
     button(&d->btn[0], "Connect", d->field == F_CONNECT, rr_netui_connectable(server(), g_name));
@@ -607,7 +612,9 @@ static void draw_games_help(const Dialog *d)
     char text[200];
     int state = 0;
     const char *code = lobby(&state);
-    if (code && state == 2) {
+    if (!online()) { /* the connection is gone: what to do next is not look for games */
+        snprintf(text, sizeof text, "Not connected. Choose Change server.");
+    } else if (code && state == 2) {
         snprintf(text, sizeof text, "This server is too old for private games.");
     } else if (d->ngames == 0 && code) {
         snprintf(text, sizeof text, "Looking for the private game %s%s\nNothing? Check the code, and that the host is waiting.",
@@ -1045,6 +1052,47 @@ static int step_kind(Dialog *d, void *saved)
     return connect_lan() ? 1 : -1;
 }
 
+/* The arrow's place on the server page, in this order: each field, then Paste and Clear of that field; then
+ * Connect and Back. F_* is the field, at_tool: -1 the field itself, 0 Paste, 1 Clear. */
+#define SF_CONNECT (F_COUNT * 3) /* the fields, each with its own place, Paste and Clear; then Connect and Back */
+#define SF_PLACES (SF_CONNECT + 2)
+
+static int server_place(const Dialog *d)
+{
+    if (d->field <= F_NAME) {
+        return d->field * 3 + (d->at_tool < 0 ? 0 : d->at_tool + 1);
+    }
+    return d->field == F_CONNECT ? SF_CONNECT : SF_CONNECT + 1;
+}
+
+static void server_place_set(Dialog *d, int place)
+{
+    place = (place + SF_CONNECT + 2) % (SF_CONNECT + 2);
+    if (place < SF_CONNECT) {
+        d->field = place / 3;
+        d->at_tool = place % 3 ? place % 3 - 1 : -1;
+    } else {
+        d->field = place == SF_CONNECT ? F_CONNECT : F_BACK;
+        d->at_tool = -1;
+    }
+}
+
+/* Paste (tool 0) or Clear (tool 1) of the field: they do for the field they were reached from, as a click does.
+ * The tool is given, not read from d->at_tool: a click has no arrow on a tool, so at_tool is -1 there. */
+static void server_tool(Dialog *d, int tool)
+{
+    char *text = field_text(d);
+    if (!text) {
+        return;
+    }
+    if (tool == 0) {
+        field_clipboard(d, IN_PASTE);
+    } else if (tool == 1) {
+        text[0] = 0;
+        rr_video_text_input(1);
+    }
+}
+
 static int step_server(Dialog *d, void *saved)
 {
     char *text = field_text(d);
@@ -1058,23 +1106,33 @@ static int step_server(Dialog *d, void *saved)
         return -1;
     }
     if (in.kind == IN_CHAR) {
-        if (text) {
+        if (text && d->at_tool < 0) { /* typing goes to a field; with Paste or Clear on the arrow it does nothing */
             rr_netui_type(text, field_max(d), in.ch);
         }
     } else if (in.kind == IN_PASTE || in.kind == IN_COPY || in.kind == IN_CUT) {
-        field_clipboard(d, in.kind);
+        if (d->at_tool < 0) {
+            field_clipboard(d, in.kind);
+        }
     } else if (in.kind == IN_UP || in.kind == IN_LEFT) {
-        d->field = (d->field + F_COUNT - 1) % F_COUNT;
+        server_place_set(d, server_place(d) - 1);
+        if (d->field <= F_NAME) {
+            rr_video_text_input(1); /* back on a field: the keyboard may have been closed since */
+        }
     } else if (in.kind == IN_DOWN || in.kind == IN_RIGHT) {
-        d->field = (d->field + 1) % F_COUNT;
-    } else if (in.kind == IN_CLICK) {
-        if (text && modal_inside(&d->tool[0], in.x, in.y)) {
-            field_clipboard(d, IN_PASTE);
-        } else if (text && modal_inside(&d->tool[1], in.x, in.y)) {
-            text[0] = 0;
+        server_place_set(d, server_place(d) + 1);
+        if (d->field <= F_NAME) {
             rr_video_text_input(1);
+        }
+    } else if (in.kind == IN_CLICK) {
+        if (text && d->field <= F_NAME && modal_inside(&d->tool[0], in.x, in.y)) {
+            rr_video_text_input(1);
+            server_tool(d, 0);
+        } else if (text && d->field <= F_NAME && modal_inside(&d->tool[1], in.x, in.y)) {
+            rr_video_text_input(1);
+            server_tool(d, 1);
         } else if (modal_inside(&d->btn[0], in.x, in.y)) {
             d->field = F_CONNECT;
+            d->at_tool = -1;
             go = 1;
         } else if (modal_inside(&d->btn[1], in.x, in.y)) {
             in.kind = IN_CANCEL;
@@ -1084,17 +1142,23 @@ static int step_server(Dialog *d, void *saved)
                 hit.t -= 28; /* the label too */
                 if (modal_inside(&hit, in.x, in.y)) {
                     d->field = i;
+                    d->at_tool = -1;
                     rr_video_text_input(1); /* the player may have closed the on-screen keyboard */
                 }
             }
         }
     }
-    if (in.kind == IN_CANCEL || (in.kind == IN_OK && d->field == F_BACK)) {
+    if (in.kind == IN_CANCEL || (in.kind == IN_OK && d->field == F_BACK && d->at_tool < 0)) {
         kind_page(d);
+        return 0;
+    }
+    if (in.kind == IN_OK && d->at_tool >= 0) {
+        server_tool(d, d->at_tool); /* Enter, Space or A on Paste or Clear */
         return 0;
     }
     if (in.kind == IN_OK) { /* Enter in a field connects too, once there is an address */
         d->field = F_CONNECT;
+        d->at_tool = -1;
         go = 1;
     }
     if (!go || !rr_netui_connectable(server(), g_name)) {
@@ -1261,6 +1325,7 @@ static void *dialog_begin(Dialog *d)
     settings_load();
     memset(d, 0, sizeof *d);
     d->fd = -1;
+    d->at_tool = -1;
     d->choice = g_last ? 1 : 0;
     saved = gdi_ui_begin();
     modal_pad_begin();
@@ -1362,16 +1427,16 @@ void rr_net_hint(RrNetHint hint)
     }
     host = g_mem[G_IS_HOST] != 0;
     if (host && lobby(NULL)) {
-        snprintf(code, sizeof code, "Private game, code %s. ", lobby(NULL));
+        snprintf(code, sizeof code, "Private game, code %s. ", lobby(NULL)); /* the code stands first, and stays */
     }
     if (hint == RR_HINT_HOSTING && host && code[0]) {
-        snprintf(text, sizeof text, "%sYour friends choose Join > Enter code", code);
+        snprintf(text, sizeof text, "%sFriends choose Join > Enter code", code);
         rr_video_banner(text, 180000);
     } else if (hint == RR_HINT_HOSTING && host) {
         snprintf(text, sizeof text, "Waiting for players: they choose Join and pick \"%.32s\"", rr_net_name());
         rr_video_banner(text, 20000);
     } else if (hint == RR_HINT_CONNECTED) {
-        snprintf(text, sizeof text, "%sA player joined! When all are in, pick a race on the Bulletin Board", code);
+        snprintf(text, sizeof text, "%sA player joined! Pick a race on the Bulletin Board", code);
         rr_video_banner(host ? text : "Connected! The host picks the race, then it starts by itself", code[0] ? 60000 : 15000);
     } else if (hint == RR_HINT_HOST_PICKS) {
         rr_video_banner("The host picks the race. It starts by itself", 5000);

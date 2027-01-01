@@ -7,20 +7,28 @@ import android.provider.DocumentsContract;
 import android.util.Log;
 
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.util.ArrayDeque;
-import java.util.Deque;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 
 /**
  * Copies a user-picked Storage Access Framework folder tree into app-private storage
  * (filesDir/gamedata). Only the original game files are expected; nothing is modified.
  *
- * Only the folders and files the game reads are copied. The clips are optional: VIDEO/*.AVI, about
- * 300 MB. The .MP4 versions (2.7 GB in VIDEO and VIDEO_UP) are not played by the port. Saved games
- * (*.RRS) in the folder are copied too; new saves go to filesDir/saves (ROADRASH_PREFS).
+ * Only the folders and files the game reads are copied. The clips are optional: VIDEO/*.AVI,
+ * about 300 MB. The .MP4 versions (in VIDEO and VIDEO_UP) are not played by the port. Saved
+ * games (*.RRS) in the folder are copied too; new saves go to filesDir/saves (ROADRASH_PREFS).
+ *
+ * The decisions (which files, how much room, the SHA-256 check, the message) are in
+ * ImportRules, which has no Android types and is tested on the JVM. This class only talks to
+ * the provider and the disk. Blocking calls: run it on a background thread.
  */
 final class AssetImporter {
     private static final String TAG = "RoadRashImport";
@@ -29,13 +37,6 @@ final class AssetImporter {
     /** Written last, so an interrupted import is not mistaken for a complete one. */
     private static final String DONE_MARKER = ".import_complete";
     private static final String VIDEO_DIR = "VIDEO";
-    private static final String[] GAME_DIRS = { "AUDIO", "DATA", "IMAGES", "TEXT", VIDEO_DIR };
-    private static final String[] GAME_FILE_TYPES = { ".exe", ".dll", ".rrs" };
-    private static final String[] REQUIRED_FILES = {
-        "RoadRash95.exe", "DATA/GLOBAL.RSC", "DATA/FAMILIES.RSC", "DATA/BIKESPEC.RSC",
-        "DATA/PALETTE.RAW"
-    };
-    private static final String[] REQUIRED_DIRS = { "AUDIO/MUSIC", "IMAGES" };
     private static final String[] PROJECTION = {
         DocumentsContract.Document.COLUMN_DOCUMENT_ID,
         DocumentsContract.Document.COLUMN_DISPLAY_NAME,
@@ -43,17 +44,43 @@ final class AssetImporter {
         DocumentsContract.Document.COLUMN_SIZE
     };
 
+    /** The program file is hashed at most once per file (size and modification time remember the answer). */
+    private static final ImportRules.HashCache EXE_HASHES = new ImportRules.HashCache();
+
     private AssetImporter() {
     }
 
-    private static final class Node {
-        final String docId;
-        final String relDir;
+    /** The files of filesDir/gamedata as ImportRules looks at them (names without regard to case). */
+    static ImportRules.Installed installed(final File filesDir) {
+        final File gameDir = new File(filesDir, GAMEDATA_DIR);
+        return new ImportRules.Installed() {
+            public boolean file(List<String> path) {
+                File f = find(gameDir, path);
+                return f != null && f.isFile();
+            }
 
-        Node(String docId, String relDir) {
-            this.docId = docId;
-            this.relDir = relDir;
-        }
+            public long length(List<String> path) {
+                File f = find(gameDir, path);
+                return f != null && f.isFile() ? f.length() : 0L;
+            }
+
+            public boolean dir(List<String> path) {
+                File f = find(gameDir, path);
+                return f != null && f.isDirectory();
+            }
+
+            public List<String> list(List<String> dir) {
+                List<String> out = new ArrayList<>();
+                File d = find(gameDir, dir);
+                File[] children = d == null ? null : d.listFiles();
+                if (children != null) {
+                    for (File c : children) {
+                        out.add(c.getName());
+                    }
+                }
+                return out;
+            }
+        };
     }
 
     /** True when the minimal non-video data set appears to be in app-private storage. */
@@ -62,35 +89,15 @@ final class AssetImporter {
         return new File(root, DONE_MARKER).isFile() && hasRequiredFiles(root);
     }
 
-    /** Imports made before the port could play clips have none. */
+    /** The clips are there: at least one VIDEO/*.AVI in the game folder. */
     static boolean hasVideos(File filesDir) {
-        return locate(new File(filesDir, GAMEDATA_DIR), "VIDEO/INTRO.AVI") != null;
+        return ImportRules.hasClips(installed(filesDir));
     }
 
-    private static boolean isUnusedVideo(String rel) {
-        String lower = rel.toLowerCase(java.util.Locale.ROOT);
-        return lower.startsWith("video/") && !lower.endsWith(".avi");
-    }
-
-    private static boolean hasRequiredFiles(File root) {
-        for (String rel : REQUIRED_FILES) {
-            File f = locate(root, rel);
-            if (f == null || !f.isFile() || f.length() == 0) {
-                return false;
-            }
-        }
-        for (String rel : REQUIRED_DIRS) {
-            File d = locate(root, rel);
-            if (d == null || !d.isDirectory()) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    private static File locate(File root, String rel) {
+    /** A file below root by its path, found without regard to case as the game finds it. */
+    private static File find(File root, List<String> path) {
         File cur = root;
-        for (String part : rel.split("/")) {
+        for (String part : path) {
             if (!cur.isDirectory()) {
                 return null;
             }
@@ -113,28 +120,20 @@ final class AssetImporter {
         return cur;
     }
 
-    private static boolean contains(String[] list, String name) {
-        for (String s : list) {
-            if (s.equalsIgnoreCase(name)) {
-                return true;
+    private static boolean hasRequiredFiles(File root) {
+        for (String rel : ImportRules.REQUIRED_FILES) {
+            File f = find(root, ImportRules.split(rel));
+            if (f == null || !f.isFile() || f.length() == 0) {
+                return false;
             }
         }
-        return false;
-    }
-
-    /** For entries directly in the picked folder. */
-    private static boolean wantedDir(String name) {
-        return contains(GAME_DIRS, name);
-    }
-
-    private static boolean wantedFile(String name) {
-        String lower = name.toLowerCase(java.util.Locale.ROOT);
-        for (String s : GAME_FILE_TYPES) {
-            if (lower.endsWith(s)) {
-                return true;
+        for (String rel : ImportRules.REQUIRED_DIRS) {
+            File d = find(root, ImportRules.split(rel));
+            if (d == null || !d.isDirectory()) {
+                return false;
             }
         }
-        return false;
+        return true;
     }
 
     private static boolean safeName(String name) {
@@ -142,31 +141,45 @@ final class AssetImporter {
                 && name.indexOf('/') < 0 && name.indexOf('\\') < 0 && name.indexOf('\0') < 0;
     }
 
-    /**
-     * Walks the picked tree and copies files into filesDir/gamedata. Blocking; call from a
-     * background thread. Returns the number of files actually copied (existing same-size files
-     * are skipped, so a repeated import of the same folder copies nothing). Without withVideos the
-     * clips are left out; clips that are already there stay.
-     */
-    static int importTree(ContentResolver resolver, Uri treeUri, File filesDir, boolean withVideos) throws IOException {
-        File gameDir = new File(filesDir, GAMEDATA_DIR);
-        if (!gameDir.isDirectory() && !gameDir.mkdirs()) {
-            throw new IOException("cannot create " + gameDir);
+    /** One provider document kept for the copy. */
+    private static final class Doc {
+        final String docId;
+        final String rel;
+        final long size;
+
+        Doc(String docId, String rel, long size) {
+            this.docId = docId;
+            this.rel = rel;
+            this.size = size;
         }
-        String rootId = DocumentsContract.getTreeDocumentId(treeUri);
-        if (rootId == null || rootId.isEmpty()) {
-            throw new IOException("picker returned no tree document id");
+    }
+
+    /** The provider's view of the picked folder; documents are remembered as they are listed. */
+    private static final class Picked implements ImportRules.Picked {
+        final ContentResolver resolver;
+        final Uri treeUri;
+        final Map<String, Doc> docs = new LinkedHashMap<>();
+
+        Picked(ContentResolver resolver, Uri treeUri) {
+            this.resolver = resolver;
+            this.treeUri = treeUri;
         }
-        Deque<Node> pending = new ArrayDeque<>();
-        pending.push(new Node(rootId, ""));
-        int copied = 0;
-        long copiedBytes = 0L;
-        while (!pending.isEmpty()) {
-            Node dir = pending.pop();
-            Uri childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, dir.docId);
-            try (Cursor c = resolver.query(childrenUri, PROJECTION, null, null, null)) {
+
+        public List<ImportRules.Entry> children(List<String> dir) throws Exception {
+            String parentRel = String.join("/", dir);
+            String parentId = DocumentsContract.getTreeDocumentId(treeUri);
+            if (!parentRel.isEmpty()) {
+                Doc p = docs.get(parentRel.toLowerCase(Locale.ROOT));
+                if (p == null) {
+                    throw new IOException("no document for " + parentRel);
+                }
+                parentId = p.docId;
+            }
+            Uri uri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentId);
+            List<ImportRules.Entry> out = new ArrayList<>();
+            try (Cursor c = resolver.query(uri, PROJECTION, null, null, null)) {
                 if (c == null) {
-                    throw new IOException("provider returned no listing for " + dir.relDir);
+                    throw new IOException("provider returned no listing for '" + parentRel + "'");
                 }
                 int idCol = c.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DOCUMENT_ID);
                 int nameCol = c.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DISPLAY_NAME);
@@ -174,51 +187,289 @@ final class AssetImporter {
                 int sizeCol = c.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE);
                 while (c.moveToNext()) {
                     String docId = c.getString(idCol);
-                    String name = c.getString(nameCol);
+                    String raw = c.getString(nameCol);
+                    String name = safeName(raw) ? raw : null;
                     String mime = c.getString(mimeCol);
                     long size = (sizeCol >= 0 && !c.isNull(sizeCol)) ? c.getLong(sizeCol) : -1L;
-                    if (docId == null || docId.isEmpty() || !safeName(name)) {
-                        Log.w(TAG, "skipping unsafe SAF entry name=" + name);
+                    if (docId == null || docId.isEmpty() || name == null) {
+                        Log.w(TAG, "skipping unsafe SAF entry name=" + raw);
                         continue;
                     }
-                    String rel = dir.relDir.isEmpty() ? name : dir.relDir + "/" + name;
-                    if (DocumentsContract.Document.MIME_TYPE_DIR.equals(mime)) {
-                        if (dir.relDir.isEmpty()
-                                && (!wantedDir(name) || (!withVideos && VIDEO_DIR.equalsIgnoreCase(name)))) {
-                            Log.i(TAG, "skipping directory " + rel);
-                            continue;
-                        }
-                        pending.push(new Node(docId, rel));
-                        continue;
+                    String rel = parentRel.isEmpty() ? name : parentRel + "/" + name;
+                    boolean isDir = DocumentsContract.Document.MIME_TYPE_DIR.equals(mime);
+                    if (!isDir) {
+                        docs.put(rel.toLowerCase(Locale.ROOT), new Doc(docId, rel, size));
                     }
-                    if (dir.relDir.isEmpty() ? !wantedFile(name) : isUnusedVideo(rel)) {
-                        continue;
+                    List<String> path = new ArrayList<>();
+                    for (String part : rel.split("/")) {
+                        path.add(part);
                     }
-                    File dst = new File(gameDir, rel);
-                    if (dst.isFile() && dst.length() > 0 && (size < 0 || dst.length() == size)) {
-                        continue;
+                    out.add(new ImportRules.Entry(path, size, isDir));
+                }
+            }
+            return out;
+        }
+
+        /** A seekable stream on a document (for the SHA-256 of the program). The caller closes it. */
+        InputStream openStream(Doc d) throws IOException {
+            android.os.ParcelFileDescriptor pfd = resolver.openFileDescriptor(
+                DocumentsContract.buildDocumentUriUsingTree(treeUri, d.docId), "r");
+            if (pfd == null) {
+                throw new IOException("cannot open " + d.rel);
+            }
+            return new FileInputStream(pfd.getFileDescriptor());
+        }
+
+        public ImportRules.Bytes open(List<String> path) throws Exception {
+            Doc d = docs.get(String.join("/", path).toLowerCase(Locale.ROOT));
+            if (d == null) {
+                throw new IOException("not listed: " + String.join("/", path));
+            }
+            final FileInputStream in = (FileInputStream) openStream(d);
+            return new ImportRules.Bytes() {
+                private long pos = 0L;
+
+                public int read(long off, byte[] buf, int n) throws Exception {
+                    if (off != pos) {
+                        in.getChannel().position(off);
                     }
-                    Uri docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId);
-                    long n = copyDocument(resolver, docUri, dst);
-                    copied++;
-                    copiedBytes += n;
-                    if ((copied % 20) == 0) {
-                        Log.i(TAG, "imported " + copied + " files, " + (copiedBytes >> 20) + " MiB");
+                    int r = in.read(buf, 0, n);
+                    if (r > 0) {
+                        pos = off + r;
+                    }
+                    return r;
+                }
+
+                public long modified() {
+                    return -1L; // SAF gives no modification time: the hash is not remembered
+                }
+            };
+        }
+    }
+
+    /** What the import thread reports to the dialog. */
+    interface Listener {
+        /** The listing is done: the bytes this run will copy, or -1 when unknown. */
+        void listed(long total);
+
+        /** While copying: bytes copied so far in this run, and the total from listed(). */
+        void copied(long bytes);
+    }
+
+    /** The provider's bytes could not be copied: "could not be read" (the cause is in the log). */
+    static final class Unreadable extends IOException {
+        Unreadable(String why, Throwable cause) {
+            super(why, cause);
+        }
+    }
+
+    /** The picked folder is not the game: `missing` names the file or folder that was not found. */
+    static final class NotTheGame extends IOException {
+        final String missing;
+        /** True when the folder has RoadRash95.exe but not the known one (another version). */
+        final boolean wrongVersion;
+
+        NotTheGame(String missing) {
+            super("not the game folder, missing " + missing);
+            this.missing = missing;
+            this.wrongVersion = false;
+        }
+
+        NotTheGame(String missing, boolean wrongVersion) {
+            super(wrongVersion ? "RoadRash95.exe is not the known version" : "not the game folder, missing " + missing);
+            this.missing = missing;
+            this.wrongVersion = wrongVersion;
+        }
+    }
+
+    /** Not enough room for the bytes left to copy and the reserve. */
+    static final class OutOfSpace extends IOException {
+        final long missing;
+
+        OutOfSpace(long missing) {
+            super("not enough space, missing " + missing + " bytes");
+            this.missing = missing;
+        }
+    }
+
+    /**
+     * Lists the picked folder and copies the game files into filesDir/gamedata when it is the
+     * game. clips: VIDEO is copied too. adding: the game is in the app already and only the
+     * clips are added; the picked folder is then VIDEO itself or the game folder. Returns the
+     * number of files copied. Throws NotTheGame, OutOfSpace or Unreadable; the caller makes the
+     * message (ImportRules.Failure) and logs the exception.
+     */
+    static int importTree(ContentResolver resolver, Uri treeUri, File filesDir, boolean clips, boolean adding,
+                          Listener listener) throws IOException {
+        File gameDir = new File(filesDir, GAMEDATA_DIR);
+        if (!gameDir.isDirectory() && !gameDir.mkdirs()) {
+            throw new Unreadable("cannot create " + gameDir, null);
+        }
+        String rootId = DocumentsContract.getTreeDocumentId(treeUri);
+        if (rootId == null || rootId.isEmpty()) {
+            throw new Unreadable("picker returned no tree document id", null);
+        }
+        ImportRules.Installed inst = installed(filesDir);
+        Picked picked = new Picked(resolver, treeUri);
+        long usable = gameDir.getUsableSpace();
+        ImportRules.Listing listing;
+        try {
+            if (adding) {
+                ImportRules.Entry video = null;
+                for (ImportRules.Entry e : picked.children(new ArrayList<>())) {
+                    if (e.dir && e.name().equalsIgnoreCase(VIDEO_DIR)) {
+                        video = e;
                     }
                 }
+                if (video != null) {
+                    listing = ImportRules.list(picked, inst, true, true, usable);
+                } else {
+                    listing = ImportRules.listClipFolder(picked, inst, usable);
+                }
+                if (listing.readError != null) {
+                    throw listing.readError;
+                }
+                String missing = ImportRules.missingRequired(listing, inst, true);
+                if (missing != null) {
+                    throw new NotTheGame(missing);
+                }
+            } else {
+                listing = ImportRules.list(picked, inst, clips, false, usable);
+                if (listing.readError != null) {
+                    throw listing.readError;
+                }
+                String missing = ImportRules.missingRequired(listing, inst, false);
+                if (missing != null) {
+                    throw new NotTheGame(missing);
+                }
+            }
+        } catch (NotTheGame | OutOfSpace | Unreadable e) {
+            throw e;
+        } catch (Exception e) {
+            throw new Unreadable("cannot read the picked folder", e);
+        }
+        ImportRules.Space space = new ImportRules.Space(usable);
+        for (ImportRules.Entry e : listing.toCopy) {
+            space.add(e.size);
+        }
+        if (space.shortBefore()) {
+            throw new OutOfSpace(space.missing());
+        }
+        if (!adding && !programIsKnown(picked, gameDir)) {
+            // Checked before a byte is copied: a different version is refused straight away.
+            throw new NotTheGame(ImportRules.GAME_EXE, true);
+        }
+        // Adding clips over the game: the game's bytes are the part of the data set already in place.
+        long base = adding ? ImportRules.GAME_BYTES : 0L;
+        listener.listed(listing.total < 0 ? -1L : base + listing.total);
+        int copied = 0;
+        long copiedBytes = 0L;
+        for (ImportRules.Entry e : listing.toCopy) {
+            String rel = ImportRules.join(e.path);
+            Doc d = picked.docs.get(rel.toLowerCase(Locale.ROOT));
+            if (d == null) {
+                throw new Unreadable("entry went away: " + rel, null);
+            }
+            File dst = new File(gameDir, d.rel);
+            try {
+                Uri docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, d.docId);
+                long n = copyDocument(resolver, docUri, dst, space, e.size, copiedBytes, listener);
+                copiedBytes = copiedBytes + n;
+            } catch (OutOfSpace | Unreadable ex) {
+                throw ex;
+            } catch (Exception ex) {
+                throw new Unreadable("cannot copy " + d.rel, ex);
+            }
+            copied++;
+            if ((copied % 20) == 0) {
+                Log.i(TAG, "imported " + copied + " files, " + (copiedBytes >> 20) + " MiB");
             }
         }
         if (!hasRequiredFiles(gameDir)) {
-            throw new IOException("this folder does not hold the complete game");
+            throw new NotTheGame(firstMissing(gameDir));
         }
-        if (!new File(gameDir, DONE_MARKER).createNewFile()) {
-            Log.i(TAG, "import marker already present");
+        if (!adding) {
+            if (!installedProgramIsKnown(gameDir)) {
+                throw new NotTheGame(ImportRules.GAME_EXE, true);
+            }
+            if (!new File(gameDir, DONE_MARKER).createNewFile()) {
+                Log.i(TAG, "import marker already present");
+            }
         }
         Log.i(TAG, "import finished: " + copied + " files, " + (copiedBytes >> 20) + " MiB");
         return copied;
     }
 
-    private static long copyDocument(ContentResolver resolver, Uri docUri, File dst) throws IOException {
+    /**
+     * True when the program the app will run after this import is the known version: the
+     * picked one when the folder has it, otherwise the one the app has already.
+     */
+    private static boolean programIsKnown(Picked picked, File gameDir) {
+        Doc d = picked.docs.get(ImportRules.GAME_EXE.toLowerCase(Locale.ROOT));
+        if (d != null) {
+            try (InputStream in = picked.openStream(d)) {
+                final FileInputStream fis = (FileInputStream) in;
+                ImportRules.Bytes bytes = new ImportRules.Bytes() {
+                    private long pos = 0L;
+
+                    public int read(long off, byte[] buf, int n) throws Exception {
+                        if (off != pos) {
+                            fis.getChannel().position(off);
+                        }
+                        int r = fis.read(buf, 0, n);
+                        if (r > 0) {
+                            pos = off + r;
+                        }
+                        return r;
+                    }
+
+                    public long modified() {
+                        return -1L;
+                    }
+                };
+                return ImportRules.isKnownProgram(EXE_HASHES, "saf:" + d.docId, d.size, bytes);
+            } catch (Exception e) {
+                Log.e(TAG, "cannot read " + ImportRules.GAME_EXE, e);
+                return false;
+            }
+        }
+        return installedProgramIsKnown(gameDir);
+    }
+
+    /** True when the program in the app's game folder is the known version (hashed once per file). */
+    private static boolean installedProgramIsKnown(File gameDir) {
+        File exe = find(gameDir, ImportRules.split(ImportRules.GAME_EXE));
+        if (exe == null || !exe.isFile() || exe.length() <= 0) {
+            return false;
+        }
+        ImportRules.Bytes bytes = new ImportRules.Bytes() {
+            public int read(long off, byte[] buf, int n) throws Exception {
+                try (FileInputStream in = new FileInputStream(exe)) {
+                    in.getChannel().position(off);
+                    return in.read(buf, 0, n);
+                }
+            }
+
+            public long modified() {
+                return exe.lastModified();
+            }
+        };
+        return ImportRules.isKnownProgram(EXE_HASHES, "file:" + exe.getAbsolutePath(), exe.length(), bytes);
+    }
+
+    private static String firstMissing(File gameDir) {
+        ImportRules.Listing empty = new ImportRules.Listing();
+        String missing = ImportRules.missingRequired(empty, installed(gameDir.getParentFile()), false);
+        return missing == null ? ImportRules.GAME_EXE : missing;
+    }
+
+    /**
+     * Copies one document into dst (first to a .part file, renamed at the end). Stops with
+     * OutOfSpace as soon as the bytes do not fit with the reserve any more. Reports progress.
+     * counted: the size the listing gave this file (-1 when the provider gave none).
+     */
+    private static long copyDocument(ContentResolver resolver, Uri docUri, File dst, ImportRules.Space space,
+                                     long counted, long doneBefore, Listener listener) throws IOException {
         File parent = dst.getParentFile();
         if (parent != null && !parent.isDirectory() && !parent.mkdirs()) {
             throw new IOException("cannot create directory " + parent);
@@ -226,6 +477,7 @@ final class AssetImporter {
         File tmp = new File(dst.getParentFile(), dst.getName() + ".part");
         long total = 0L;
         byte[] buffer = new byte[1 << 20];
+        space.take(counted > 0 ? counted : 0L);
         try (InputStream in = resolver.openInputStream(docUri)) {
             if (in == null) {
                 throw new IOException("cannot open " + dst.getName());
@@ -233,8 +485,12 @@ final class AssetImporter {
             try (OutputStream out = new FileOutputStream(tmp)) {
                 int n;
                 while ((n = in.read(buffer)) > 0) {
-                    out.write(buffer, 0, n);
                     total += n;
+                    if (space.overFor(total)) {
+                        throw new OutOfSpace(total - space.room());
+                    }
+                    out.write(buffer, 0, n);
+                    listener.copied(doneBefore + total);
                 }
             }
         } catch (IOException e) {
@@ -242,6 +498,7 @@ final class AssetImporter {
             tmp.delete();
             throw e;
         }
+        space.done(total);
         if (dst.exists() && !dst.delete()) {
             //noinspection ResultOfMethodCallIgnored
             tmp.delete();

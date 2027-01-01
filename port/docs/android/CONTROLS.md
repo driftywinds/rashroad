@@ -6,7 +6,6 @@ F dismount. Pad: RT/LT gas/brake, left stick turn, LB/RB lean, A nitro, X swing,
 The options gauge (`platform/options.c`) starts beside DISMOUNT and can be dragged elsewhere.
 Fighting (swing, kick, backhand) is on the left above the turn buttons and nitro above GAS, so the right thumb can stay on
 GAS. Options > Customise touch controls moves and sizes every button.
-Where the older table and layout below disagree, these names are right.
 
 Static evidence: `re/binary/RoadRash95.exe/decomp|disasm` and byte tables read read-only from
 `port/generated/rr/RoadRash95.exe`; no game code was run.
@@ -52,15 +51,6 @@ Joystick adds slots 15–18 (`0x46C36A`): slot 15 = pad 0x25 → bit `0x800`, ot
 decoded. Raw pad bits: Back `0x100` → `0x411CC0`; Start `0x200` → posted VK_ESCAPE (pause).
 ENU.DLL labels: Accelerate, Brake, Turn, Lean, Nitro boost, Swing, Kick, Backhand,
 Dismount; pairing beyond the proven roles is open.
-
-## Proposed landscape touch layout
-
-- **Bottom-left:** ◀ / ▶ = Left/Right arrows (bits `0x8`/`0x400`); optional drag strip later.
-- **Bottom-right:** **Accelerate** (W, large), **Brake** (S), **Swing** (A), **Kick**
-  (Space), **Backhand** (F), **Nitro** (Shift+W or F, label unresolved), **Lean ▲/▼**
-  (Up/Down). ≥48 dp, ~55 % opacity, hidden while a gamepad is active.
-- **Top-right:** **Pause** → Esc (0x1B, handled by `0x422540`).
-- Touch emits default SDL key events (`video_sdl3.c` → HLE → `0x46BF40`); no guest hook.
 
 ## Gamepads
 

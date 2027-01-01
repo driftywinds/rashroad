@@ -115,6 +115,18 @@ static struct {
 } g;
 
 static VSocket g_sock[R_NSOCKS];
+
+/* A descriptor of this transport: 0..R_NSOCKS-1. Anything else (a socket number of the LAN transport, or a
+ * number the game made up) is refused before g_sock is indexed: the table has no other entries. */
+static int relay_fd_ok(int fd)
+{
+    return fd >= 0 && fd < R_NSOCKS;
+}
+
+static int relay_fd_err(int fd)
+{
+    return relay_fd_ok(fd) ? 0 : RR_WSAENOTSOCK;
+}
 static RrNetPlayer g_players[R_Q]; /* published list: replaced as a whole when a list completes */
 static int g_nplayers;
 static RrNetPlayer g_stage[R_Q];  /* pages being collected */
@@ -329,7 +341,8 @@ int rr_relay_dec_deliver(const uint8_t *m, size_t n, const uint8_t S[8], uint32_
                          uint16_t *dport, const uint8_t **payload)
 {
     size_t plen;
-    if (n < 23 || n > R_MAXMSG || m[4] != M_DELIVER || memcmp(m + 5, S, 8) != 0) {
+    if (n < 22 || n > R_MAXMSG || m[4] != M_DELIVER || memcmp(m + 5, S, 8) != 0) {
+        /* 22 bytes: S(8) source ip[4] source port u16 destination port u16 + at least 1 payload byte */
         return -1;
     }
     plen = n - 21;
@@ -1163,6 +1176,9 @@ int rr_relay_socket(void)
 int rr_relay_close_sock(int fd)
 {
     int ping = 0;
+    if (relay_fd_err(fd)) {
+        return RR_WSAENOTSOCK;
+    }
     lock();
     if (g_sock[fd].used) {
         ping = g_sock[fd].valid && g_sock[fd].port == 6995 && g.state == ST_CONNECTED;
@@ -1200,6 +1216,9 @@ static uint32_t pick_port(int except)
 int rr_relay_bind(int fd, uint32_t ip, uint16_t port)
 {
     int i, r = 0;
+    if (relay_fd_err(fd)) {
+        return RR_WSAENOTSOCK;
+    }
     lock();
     if (!g_sock[fd].used || !g_sock[fd].valid) {
         r = RR_WSAENOTSOCK;
@@ -1239,6 +1258,9 @@ int rr_relay_bind(int fd, uint32_t ip, uint16_t port)
 int rr_relay_connect(int fd, uint32_t ip, uint16_t port)
 {
     int r = 0;
+    if (relay_fd_err(fd)) {
+        return RR_WSAENOTSOCK;
+    }
     lock();
     if (!g_sock[fd].used || !g_sock[fd].valid) {
         r = RR_WSAENOTSOCK;
@@ -1256,6 +1278,9 @@ int rr_relay_connect(int fd, uint32_t ip, uint16_t port)
 int rr_relay_local(int fd, uint32_t *ip, uint16_t *port)
 {
     int r = 0;
+    if (relay_fd_err(fd)) {
+        return RR_WSAENOTSOCK;
+    }
     lock();
     if (!g_sock[fd].used || !g_sock[fd].valid) {
         r = RR_WSAENOTSOCK;
@@ -1282,6 +1307,9 @@ int rr_relay_local(int fd, uint32_t *ip, uint16_t *port)
 int rr_relay_broadcast(int fd, int on)
 {
     int r = 0;
+    if (relay_fd_err(fd)) {
+        return RR_WSAENOTSOCK;
+    }
     lock();
     if (!g_sock[fd].used || !g_sock[fd].valid) {
         r = RR_WSAENOTSOCK;
@@ -1298,6 +1326,9 @@ int rr_relay_send(int fd, const void *data, int len, uint32_t dip, uint16_t dpor
     VSocket *s;
     if (!data || len <= 0 || len > R_MAXPAY) {
         return RR_WSAEMSGSIZE;
+    }
+    if (relay_fd_err(fd)) {
+        return RR_WSAENOTSOCK;
     }
     game_lock();
     if (!g.active || !g_sock[fd].used || !g_sock[fd].valid) {
@@ -1365,6 +1396,9 @@ int rr_relay_send(int fd, const void *data, int len, uint32_t dip, uint16_t dpor
 int rr_relay_pending(int fd)
 {
     int n = 0;
+    if (relay_fd_err(fd)) {
+        return RR_WSAENOTSOCK;
+    }
     game_lock();
     if (g_sock[fd].used && g_sock[fd].qlen) {
         n = g_sock[fd].qlenb[g_sock[fd].tail];
@@ -1378,6 +1412,9 @@ int rr_relay_recv(int fd, void *buf, int cap, uint32_t *ip, uint16_t *port)
     VSocket *s;
     int len, ret;
     uint32_t h;
+    if (relay_fd_err(fd)) {
+        return RR_WSAENOTSOCK;
+    }
     game_lock();
     s = &g_sock[fd];
     if (!s->used || !s->qlen) {

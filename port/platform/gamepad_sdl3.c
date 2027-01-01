@@ -6,6 +6,7 @@
  * Rumble: XInput wLeftMotorSpeed is SDL's low-frequency motor, wRightMotorSpeed the
  * high-frequency motor. No physical device or rumble was exercised on this machine. */
 #include "gamepad.h"
+#include "options.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -25,6 +26,19 @@ static int g_initialized;
 static int g_watching;
 static char g_error[256];
 
+/* ---- the port's options panel (platform/options.c) ---- */
+/* The panel's buttons (D-pad, A, B, LB, RB) are handled in platform/video_sdl3.c's SDL event loop, where the pad's
+ * events already arrive; there is no event watch here (on Android it runs on another thread). While the panel is open
+ * the game's gamepad state is empty, and it stays empty after the panel closes until every button is up once, so
+ * that the B which closed the panel does not also kick in the race. The panel has no pad opener. */
+static int g_panel_took_pad; /* the panel has the pad: report nothing until all is released */
+
+/* Called when the panel opens (panel_opened in platform/video_sdl3.c), whether or not the game polls the pad then:
+ * in a single-player race the game is held while the panel is open. */
+void rr_gamepad_panel_took(void)
+{
+    g_panel_took_pad = 1;
+}
 static void gamepad_set_error(const char *prefix)
 {
     snprintf(g_error, sizeof(g_error), "%s: %s", prefix, SDL_GetError());
@@ -226,6 +240,22 @@ int rr_gamepad_get(unsigned user, RrGamepadState *out)
         s.rx = further(s.rx, gamepad_axis(p, SDL_GAMEPAD_AXIS_RIGHTX));
         s.ry = further(s.ry, gamepad_up(p, SDL_GAMEPAD_AXIS_RIGHTY));
     }
+    {
+        int active = s.buttons != 0u; /* "released once" is about the buttons: with all up the pad is the game's */
+        if (rr_options_is_open()) {
+            g_panel_took_pad = 1;
+        }
+        if (g_panel_took_pad) { /* the panel had the pad: nothing of it reaches the game until all is up once */
+            if (!rr_options_is_open() && !active) {
+                g_panel_took_pad = 0;
+            } else {
+                s.buttons = 0;
+                s.left_trigger = 0;
+                s.right_trigger = 0;
+                s.lx = s.ly = s.rx = s.ry = 0;
+            }
+        }
+    }
     SDL_UnlockJoysticks();
     if (!found) {
         return 0;
@@ -295,6 +325,7 @@ int rr_gamepad_set_vibration(unsigned user, RrGamepadVibration vibration)
 
 void rr_gamepad_pump(void) {}
 void rr_gamepad_close(void) {}
+void rr_gamepad_panel_took(void) {}
 const char *rr_gamepad_error(void) { return "SDL3 gamepad support not built"; }
 
 #endif

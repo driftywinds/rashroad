@@ -40,3 +40,9 @@ void hle_options_hold(void)
     hle_wait_end();
     hle_clock_freeze(0);
 }
+
+/* 1 when the panel is open over a race of a network session: the game keeps running behind it. */
+int rr_options_net_race(void)
+{
+    return rr_video_options_hold() && rr_net_mode() != RR_NET_OFF;
+}

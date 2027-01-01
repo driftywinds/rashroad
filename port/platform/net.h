@@ -48,6 +48,7 @@ void rr_net_random(void *out, size_t len);
 /* UDP socket calls with Winsock semantics. ip/port are host order. */
 int rr_net_socket(void);
 int rr_net_close(int fd);
+int rr_net_lan_close(int fd); /* a LAN socket, whichever transport is active now */
 int rr_net_bind(int fd, uint32_t ip, uint16_t port);
 int rr_net_connect(int fd, uint32_t ip, uint16_t port);
 int rr_net_local(int fd, uint32_t *ip, uint16_t *port);

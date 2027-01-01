@@ -35,7 +35,7 @@
 #define INVALID_SOCKET 0xffffffffu
 #define WSA_HANDLES 64 /* the relay transport's virtual socket limit; the game uses 8 */
 #define MAX_PACKET 65507
-#define LOG_FIRST 40 /* packets of each socket and direction that are always logged */
+#define LOG_FIRST 40 /* packets of each socket and direction that are always counted (contents: RR_LOG_NET=1) */
 #define FIONBIO 0x8004667Eu
 #define FIONREAD 0x4004667Fu
 #define SO_BROADCAST 0x0020u
@@ -60,6 +60,8 @@ static uint32_t g_hostent_guest; /* guest hostent of the last gethostbyname */
 typedef struct {
     int used;
     int fd; /* transport descriptor */
+    RrNetMode mode; /* the transport that made fd: the relay's descriptors (0..63) are not LAN sockets and
+                       the LAN ones are not relay sockets */
     int sent, recvd, bound, connected;
     int rx_len;      /* datagram already taken from the transport and accepted (-1 none): the game polls
                       * FIONREAD and then recv, so FIONREAD must not consume one that recv would not get.
@@ -181,28 +183,42 @@ static int wsa_ready(void)
     return __atomic_load_n(&g_wsa_refs, __ATOMIC_ACQUIRE) > 0;
 }
 
-static void log_first(int *seen, const char *what, int i, int len, uint32_t ip, uint16_t port)
+/* An address for the log: the relay's own virtual 10.77.x.y whole (it belongs to the player), a LAN or
+ * other address as first and last byte only: the log is shared with others (192.x.x.17). */
+static void log_addr(uint32_t ip, uint16_t port, char *out, size_t cap)
 {
-    if (!*seen) {
-        *seen = 1;
-        hle_log("wsock32: first %s on socket %d: %d bytes %s %u.%u.%u.%u:%u (%s)", what, i, len,
-                what[0] == 's' ? "to" : "from", (unsigned)(ip >> 24), (unsigned)((ip >> 16) & 255),
-                (unsigned)((ip >> 8) & 255), (unsigned)(ip & 255), (unsigned)port,
-                rr_net_mode() == RR_NET_RELAY ? "relay" : "lan");
+    if ((ip >> 16) == 0x0a4du) { /* 10.77.x.y of the relay */
+        snprintf(out, cap, "%u.%u.%u.%u:%u", (unsigned)(ip >> 24), (unsigned)((ip >> 16) & 255),
+                 (unsigned)((ip >> 8) & 255), (unsigned)(ip & 255), (unsigned)port);
+    } else {
+        snprintf(out, cap, "%u.x.x.%u:%u", (unsigned)(ip >> 24), (unsigned)(ip & 255), (unsigned)port);
     }
 }
 
+static void log_first(int *seen, const char *what, int i, int len, uint32_t ip, uint16_t port)
+{
+    char addr[32];
+    if (!*seen) {
+        *seen = 1;
+        log_addr(ip, port, addr, sizeof addr);
+        hle_log("wsock32: first %s on socket %d: %d bytes %s %s (%s)", what, i, len,
+                what[0] == 's' ? "to" : "from", addr, rr_net_mode() == RR_NET_RELAY ? "relay" : "lan");
+    }
+}
+
+/* The packet's bytes are written to the log only with RR_LOG_NET=1: the log is shared, the packets are not
+ * (other players' addresses, names and state are in them). The counters and sizes stay always on. */
 static void log_hex(const char *what, int i, const uint8_t *p, int len)
 {
     char hex[3 * 80 + 4];
     int k, used = 0, n = len < 80 ? len : 80;
     int *count = what[0] == 's' ? &g_socks[i].sent : &g_socks[i].recvd;
     rr_net_log_packet(what[0] == 's', i, len);
-    if (*count <= LOG_FIRST) {
+    if (*count < LOG_FIRST) {
         ++*count;
     }
-    if (!g_log_packets && *count > LOG_FIRST) {
-        return;
+    if (!g_log_packets) {
+        return; /* contents only on request: RR_LOG_NET=1 */
     }
     for (k = 0; k < n; k++) {
         used += snprintf(hex + used, sizeof hex - (size_t)used, "%02x", p[k]);
@@ -319,6 +335,22 @@ __attribute__((weak)) void rr_net_hint(RrNetHint hint)
     (void)hint;
 }
 
+/* Closes a socket through the transport that made it. A socket of an earlier transport is closed directly
+ * there: the active transport would take its number for one of its own sockets (the relay's start at 0). */
+static void sock_close(WSock *s)
+{
+    if (s->fd < 0) {
+        return;
+    }
+    if (s->mode == rr_net_mode()) {
+        rr_net_close(s->fd);
+    } else if (s->mode == RR_NET_LAN) {
+        rr_net_lan_close(s->fd);
+    } /* RR_NET_RELAY: the relay stop closed all its sockets at the change */
+    s->fd = -1;
+    s->mode = RR_NET_OFF;
+}
+
 /* The transport was started, or started again: its kind and name, and no sockets of an earlier one. */
 void rr_wsock32_transport_changed(void)
 {
@@ -336,10 +368,11 @@ void rr_wsock32_transport_changed(void)
     g_wsa_mode = rr_net_mode();
     for (i = 0; i < WSA_HANDLES; i++) {
         if (g_socks[i].used && g_socks[i].fd >= 0) {
-            rr_net_close(g_socks[i].fd);
+            sock_close(&g_socks[i]);
         }
         g_socks[i].used = 0;
         g_socks[i].fd = -1;
+        g_socks[i].mode = RR_NET_OFF;
         g_socks[i].rx_len = -1;
     }
     if (g_wsa_mode == RR_NET_OFF) {
@@ -531,6 +564,7 @@ void hle_wsock32_socket(Cpu *c)
         }
     }
     g_socks[i].fd = fd;
+    g_socks[i].mode = rr_net_mode();
     g_socks[i].sent = g_socks[i].recvd = g_socks[i].bound = g_socks[i].connected = 0;
     g_socks[i].rx_len = -1;
     __atomic_store_n(&g_socks[i].used, 1, __ATOMIC_RELEASE);
@@ -593,15 +627,12 @@ void hle_wsock32_bind(Cpu *c)
     r = rr_net_bind(g_socks[i].fd, ip, port);
     if (r != 0) {
         if (getenv("RR_LOG_NET")) {
-            hle_log("wsock32: bind %d FAILED: %u.%u.%u.%u:%u -> WSA %d", i, (unsigned)(ip >> 24),
-                    (unsigned)((ip >> 16) & 255), (unsigned)((ip >> 8) & 255), (unsigned)(ip & 255),
-                    (unsigned)port, (int)(-r));
+            char addr[32];
+            log_addr(ip, port, addr, sizeof addr); /* only with RR_LOG_NET: the failure is logged by request */
+            hle_log("wsock32: bind %d FAILED: %s -> WSA %d", i, addr, (int)(-r));
         }
         /* Winsock 1.1: a failed bind leaves the socket unusable; closesocket still releases it */
-        if (g_socks[i].fd >= 0) {
-            rr_net_close(g_socks[i].fd);
-        }
-        g_socks[i].fd = -1;
+        sock_close(&g_socks[i]);
         err_wsa(r);
         hle_ret(c, (uint32_t)SOCKET_ERROR, 3);
         return;
@@ -614,10 +645,10 @@ void hle_wsock32_bind(Cpu *c)
     {
         uint32_t lip = 0;
         uint16_t lport = 0;
+        char addr[32];
         rr_net_local(g_socks[i].fd, &lip, &lport);
-        hle_log("wsock32: bind %d to %u.%u.%u.%u:%u -> local port %u", i, (unsigned)(ip >> 24),
-                (unsigned)((ip >> 16) & 255), (unsigned)((ip >> 8) & 255), (unsigned)(ip & 255), (unsigned)port,
-                (unsigned)lport);
+        log_addr(ip, port, addr, sizeof addr);
+        hle_log("wsock32: bind %d to %s -> local port %u", i, addr, (unsigned)lport);
     }
     hle_ret(c, 0, 3);
 }
@@ -639,8 +670,11 @@ void hle_wsock32_connect(Cpu *c)
     if (r != 0) { err_wsa(r); hle_ret(c, (uint32_t)SOCKET_ERROR, 3); return; }
     g_socks[i].connected = 1;
     g_wsa_error = 0;
-    hle_log("wsock32: connect %d to %u.%u.%u.%u:%u", i, (unsigned)(ip >> 24), (unsigned)((ip >> 16) & 255),
-            (unsigned)((ip >> 8) & 255), (unsigned)(ip & 255), (unsigned)port);
+    {
+        char addr[32];
+        log_addr(ip, port, addr, sizeof addr);
+        hle_log("wsock32: connect %d to %s", i, addr);
+    }
     hle_ret(c, 0, 3);
 }
 
@@ -663,10 +697,7 @@ void hle_wsock32_closesocket(Cpu *c)
         hle_log("wsock32: socket %d never got an answer", i);
         rr_net_hint(RR_HINT_NO_ANSWER);
     }
-    if (g_socks[i].fd >= 0) {
-        rr_net_close(g_socks[i].fd);
-    }
-    g_socks[i].fd = -1;
+    sock_close(&g_socks[i]);
     g_socks[i].rx_len = -1;
     g_wsa_error = 0;
     hle_ret(c, 0, 1);
@@ -763,9 +794,9 @@ void hle_wsock32_getsockname(Cpu *c)
     }
     write_sockaddr(sa, slen, ip, port);
     if (getenv("RR_LOG_NET")) {
-        hle_log("wsock32: getsockname %d -> %u.%u.%u.%u:%u", i, (unsigned)(ip >> 24),
-                (unsigned)((ip >> 16) & 255), (unsigned)((ip >> 8) & 255), (unsigned)(ip & 255),
-                (unsigned)port);
+        char addr[32];
+        log_addr(ip, port, addr, sizeof addr);
+        hle_log("wsock32: getsockname %d -> %s", i, addr);
     }
     g_wsa_error = 0;
     hle_ret(c, 0, 3);

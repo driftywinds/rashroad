@@ -1796,6 +1796,77 @@ fn a_flood_of_refused_joins_does_not_fill_the_log() {
 }
 
 #[test]
+fn a_rejoining_client_does_not_grow_the_remembered_queue() {
+    let now = Instant::now();
+    let mut relay = relay_open();
+    let from = client_addr(1, 1000);
+    // A second session keeps an entry alive at the front of the queue: the clean-up of
+    // `trim_remembered` stops there, so the old bug only showed once the entry was gone.
+    let keeper = client(&mut relay, now, client_addr(2, 2000), b"Keeper");
+    let nonce = mk_nonce(4242);
+    // JOIN, LEAVE, JOIN, LEAVE with the same N: 1000 rounds, one second apart. The HELLO
+    // before each JOIN fetches the cookie; while the relay remembers the JOIN it answers
+    // the HELLO with the WELCOME instead, which the test ignores. Every 10 s the keeper
+    // pings: a session that times out still counts against its address until someone
+    // leaves it, so the keeper must not let it lapse. Its entry and the join of Alex
+    // stay alive at the front of the queue.
+    for round in 0..1000u32 {
+        let at = now + Duration::from_secs(u64::from(round));
+        if round % 10 == 0 {
+            let out = exchange(&mut relay, at, keeper.addr, &ping(&keeper, round, 0));
+            assert_eq!(out.len(), 1, "round {round}: the keeper is alive");
+            assert_eq!(out[0].1.get(4), Some(&proto::PONG), "round {round}");
+        }
+        let (cookie, _) = hello(&mut relay, at, from, &nonce)
+            .unwrap_or_else(|| panic!("round {round}: no challenge"));
+        let join_msg = proto::join(&nonce, &cookie, &[0; 32], b"Alex");
+        let first = exchange(&mut relay, at, from, &join_msg);
+        let data = &first.first().expect("an answer").1;
+        assert_eq!(
+            data.get(4),
+            Some(&proto::WELCOME),
+            "round {round}: first JOIN"
+        );
+        let session = u64::from_be_bytes(data.get(21..29).unwrap().try_into().unwrap());
+        assert!(exchange(&mut relay, at, from, &proto::leave(session)).is_empty());
+        // The same JOIN again: a new session, not the remembered WELCOME of the one
+        // that just left.
+        let second = exchange(&mut relay, at, from, &join_msg);
+        let data = &second.first().expect("an answer").1;
+        assert_eq!(data.get(4), Some(&proto::WELCOME), "round {round}: rejoin");
+        let next = u64::from_be_bytes(data.get(21..29).unwrap().try_into().unwrap());
+        assert_ne!(next, session, "round {round}: a new session");
+        assert!(exchange(&mut relay, at, from, &proto::leave(next)).is_empty());
+        let (entries, queue) = relay.remembered_sizes();
+        assert_eq!(
+            entries, queue,
+            "round {round}: every remembered key is queued once"
+        );
+        assert!(
+            queue <= relay.remembered_cap(),
+            "round {round}: queue over the cap: {queue}"
+        );
+    }
+    // A repeated JOIN while the session lives still gets the original answer and adds nothing.
+    let at = now + Duration::from_secs(1000);
+    let (cookie, _) = hello(&mut relay, at, from, &nonce).expect("challenge");
+    let join_msg = proto::join(&nonce, &cookie, &[0; 32], b"Alex");
+    let first = exchange(&mut relay, at, from, &join_msg);
+    let repeat = exchange(&mut relay, at, from, &join_msg);
+    assert_eq!(first, repeat, "the same WELCOME bytes");
+    assert_eq!(first[0].1.get(4), Some(&proto::WELCOME));
+    let (entries, queue) = relay.remembered_sizes();
+    assert_eq!(entries, queue, "a repeated JOIN adds nothing");
+    let joins = relay.stats.joins;
+    let again = exchange(&mut relay, at, from, &join_msg);
+    assert_eq!(first, again, "the same WELCOME bytes again");
+    assert_eq!(
+        relay.stats.joins, joins,
+        "the repeated JOIN made no new session"
+    );
+}
+
+#[test]
 fn a_silent_session_gives_its_address_back_to_the_same_name() {
     let now = Instant::now();
     let mut relay = relay_open();

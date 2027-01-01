@@ -13,6 +13,8 @@
 #include "screenfilter.h"
 
 typedef enum { KIND_TOGGLE, KIND_CHOICE, KIND_PAGE, KIND_SLIDER, KIND_EXPORT } Kind;
+/* The "Add video clips" row (Android only). Its key is never written: the row is an action. */
+#define ADD_CLIPS_KEY "add_video_clips"
 /* The first ones are tabs, in their order; PAGE_TOUCH is opened by a row. */
 enum { PAGE_VIDEO, PAGE_AUDIO, PAGE_CONTROLS, PAGE_EXPORT, TABS, PAGE_TOUCH = TABS };
 static const char *const g_tabs[TABS] = { "Video", "Audio", "Controls", "Export" };
@@ -26,7 +28,22 @@ typedef struct {
     int value;         /* the default until the file is read; toggle 0/1, slider 0..100, choice 0.., or the page to open */
 } Row;
 
-static Row g_rows[RR_OPT_COUNT] = {
+/* All rows of the panel, in the order of their place. The first RR_OPT_COUNT are the settings, indexed by
+ * RrOption (the file, rr_options_get/set). On a phone one more action row follows: "Add video clips"
+ * (not a setting, no key, not stored). It is at RR_OPT_COUNT; the page loops run to ROW_COUNT. */
+#ifdef __ANDROID__
+#define ROW_COUNT (RR_OPT_COUNT + 1)
+#else
+#define ROW_COUNT RR_OPT_COUNT
+#endif
+static Row g_rows[ROW_COUNT] = {
+#ifdef __ANDROID__
+    /* Android's window is the whole screen already: the row is never shown there (row_shown), but g_rows stays
+     * indexed by RrOption on both platforms. */
+    { NULL, "Full screen", "", PAGE_VIDEO, KIND_TOGGLE, 0 },
+#else
+    { "fullscreen", "Full screen", "Alt+Enter. Bars on the sides keep the picture's shape", PAGE_VIDEO, KIND_TOGGLE, 0 },
+#endif
     { "widescreen", "Widescreen", "Races show more of the roadside. Experimental.", PAGE_VIDEO, KIND_TOGGLE, 0 },
     { "screen_filter", "Screen filter", "", PAGE_VIDEO, KIND_CHOICE, RR_FILTER_OFF },
     { NULL, "Customise touch controls", "Touch screens: move the race buttons, change their size", PAGE_CONTROLS, KIND_PAGE, PAGE_TOUCH },
@@ -40,6 +57,10 @@ static Row g_rows[RR_OPT_COUNT] = {
     { "volume_master", "General", "", PAGE_AUDIO, KIND_SLIDER, 100 },
     { "volume_music", "Music", "", PAGE_AUDIO, KIND_SLIDER, 100 },
     { "volume_sounds", "Game sounds", "", PAGE_AUDIO, KIND_SLIDER, 100 },
+#ifdef __ANDROID__
+    /* Only an action, nothing is stored under its key; row_shown hides it while the clips are there */
+    { ADD_CLIPS_KEY, "Add video clips", "Copy the intro and race clips into the game, about 300 MB", PAGE_EXPORT, KIND_EXPORT, 0 },
+#endif
 };
 
 /* The choices of the screen filter, by RrFilter. */
@@ -85,10 +106,21 @@ static float g_bar_x = 0.5f;   /* centre of the bar, 0..1 of the window */
 static float g_bar_y = -1.0f;  /* not placed yet */
 static float g_grab_x, g_grab_y; /* from the finger to the centre of what it drags */
 
-/* A line of text at the top of the screen. */
-static char g_banner[160];
+/* A line of text at the top of the screen. Fitted to the window: the widest that rr_options_banner took. */
+#define BANNER_MAX 512 /* the longest text, as rr_options_banner_shown shows it */
+static char g_banner[BANNER_MAX];
+static RrBannerFit g_banner_fit;
+static int g_banner_px = -1, g_banner_left, g_banner_right, g_banner_w; /* the window fit it last */
 static Uint64 g_banner_end;    /* 0 = until it is taken away */
 
+/* The open key: F10. The game's key table (0x591388 in its image, the layouts at 0x591490..0x5918b0) has no F10, and
+ * the one GetAsyncKeyState in the game (0x46BF40) only asks for R. The game does read F10 when Alt is held
+ * (0x43DDD0, 0x4586E0: the dash style); the options keep it. */
+enum { KEY_OPEN = 0x79 };
+static int g_key_gone;         /* the open key is held and its press was the options': its release is not the game's */
+static int g_nav;              /* the panel opened by a key or the pad: no pointer use yet, so Done shows the arrow */
+static int g_pad_dir = -1;     /* the held direction that moves on by itself, -1 none */
+static uint64_t g_pad_repeat;  /* when it does next */
 static int g_sel;              /* the row with the arrow: the one used last */
 static char g_exported[96];    /* what came of the export, instead of the row's hint */
 static int g_exported_row;
@@ -98,6 +130,16 @@ static void apply_volume(void)
 {
     rr_audio_set_volumes(g_rows[RR_OPT_MASTER].value, g_rows[RR_OPT_MUSIC].value, g_rows[RR_OPT_SOUNDS].value);
 }
+
+/* hle/options_hold.c (not in the windowless tests, where the line never shows): 1 = a race in a network session
+ * goes on behind the panel, so the panel says so. */
+extern int rr_options_net_race(void) __attribute__((weak));
+#define NET_RACE_LINE "The race goes on behind this!"
+static int net_race_line(void)
+{
+    return rr_options_net_race && rr_options_net_race();
+}
+
 
 static void load(void)
 {
@@ -205,7 +247,7 @@ static void save(void)
         return;
     }
     for (i = 0; i < RR_OPT_COUNT; i++) {
-        if (g_rows[i].key) {
+        if (g_rows[i].key && strcmp(g_rows[i].key, ADD_CLIPS_KEY) != 0) {
             fprintf(f, "%s=%d\n", g_rows[i].key, g_rows[i].value);
         }
     }
@@ -224,6 +266,19 @@ int rr_options_get(RrOption option)
 {
     load();
     return g_rows[option].value;
+}
+
+void rr_options_set(RrOption option, int value)
+{
+    int max;
+    load();
+    max = g_rows[option].kind == KIND_SLIDER ? 100 : g_rows[option].kind == KIND_CHOICE ? RR_FILTER_COUNT - 1 : 1;
+    g_rows[option].value = value < 0 ? 0 : value > max ? max : value;
+    if (option == RR_OPT_MASTER || option == RR_OPT_MUSIC || option == RR_OPT_SOUNDS) {
+        apply_volume();
+    }
+    save();
+    g_dirty = 1;
 }
 
 /* ---- places ---- */
@@ -261,15 +316,52 @@ static float unit(void)
     return u < by_width ? u : by_width;
 }
 
+#ifdef __ANDROID__
+/* android_app.c (JNI to RoadRashActivity): 1 while VIDEO has no .AVI clip yet; opens the folder picker for the clips. */
+extern int rr_android_video_clips_missing(void) __attribute__((weak));
+extern void rr_android_add_video_clips(void) __attribute__((weak));
+/* The "Add video clips" row is only on a phone, and only while the clips are missing (weak: tests without it hide it). */
+/* Asked once when the panel opens and when a page opens, not per row per frame: the call is JNI
+ * plus a listing of the game folder. -1 = not read yet. */
+static int g_clips_row = -1;
+static void refresh_clips_row(void)
+{
+    g_clips_row = (rr_android_video_clips_missing && rr_android_video_clips_missing()) ? 1 : 0;
+}
+
+static int add_clips_row(void)
+{
+    return g_clips_row > 0;
+}
+#endif
+
 static int row_shown(int i, int page)
 {
-    return g_rows[i].page == page;
+    /* Full screen is for a PC window; a phone's window is the whole screen already */
+    int shown = g_rows[i].page == page && (i != RR_OPT_FULLSCREEN || rr_options_has(RR_OPT_FULLSCREEN));
+#ifdef __ANDROID__
+    if (shown && g_rows[i].key && strcmp(g_rows[i].key, ADD_CLIPS_KEY) == 0) {
+        shown = add_clips_row();
+    }
+#endif
+    return shown;
+}
+
+int rr_options_has(RrOption option)
+{
+#ifdef __ANDROID__
+    /* the placeholder row at RR_OPT_FULLSCREEN is never shown: a phone's window is the whole screen */
+    return option != RR_OPT_FULLSCREEN;
+#else
+    (void)option;
+    return 1;
+#endif
 }
 
 /* Which place row i has on its page; for RR_OPT_COUNT, how many rows the open page has. */
 static int row_place(int i)
 {
-    int page = i < RR_OPT_COUNT ? g_rows[i].page : g_page;
+    int page = i < ROW_COUNT ? g_rows[i].page : g_page;
     int n = 0;
     int k;
     for (k = 0; k < i; k++) {
@@ -472,7 +564,7 @@ static int panel_hit(float x, float y)
             return HIT_TAB - i;
         }
     }
-    for (i = 0; i < RR_OPT_COUNT; i++) {
+    for (i = 0; i < ROW_COUNT; i++) {
         if (row_shown(i, g_page) && in_box(row_box(i), x, y)) {
             return i;
         }
@@ -564,14 +656,17 @@ static void export_log(void)
 static void open_page(int page)
 {
     int i;
+#ifdef __ANDROID__
+    refresh_clips_row(); /* the clips may have been added meanwhile */
+#endif
     g_exported[0] = 0;
     g_page = page;
     if (page < TABS) {
         g_tab = page;
     }
-    for (i = 0; i < RR_OPT_COUNT && !row_shown(i, page); i++) {
+    for (i = 0; i < ROW_COUNT && !row_shown(i, page); i++) {
     }
-    g_sel = i;
+    g_sel = i < ROW_COUNT && row_shown(i, page) ? i : -1;
 }
 
 int rr_options_hit(float x, float y)
@@ -602,6 +697,7 @@ void rr_options_close(void)
 {
     g_open = 0;
     g_held = 0;
+    g_pad_dir = -1;
     g_dirty = 1;
 }
 
@@ -625,6 +721,253 @@ static void slide(int i, float px)
     apply_volume();
     g_dirty = 1;
 }
+/* ---- keyboard and pad in the panel ---- */
+/* F10 opens and closes; while it is open the arrows move, left/right change, Enter, Space and A activate, Tab and
+ * LB/RB change the page, Esc and B go back. The touch layout page stays pointer only (Esc and B leave it),
+ * because its buttons are the game's on-screen controls. The selection is the row with the arrow (g_sel);
+ * g_nav: done by a key or the pad, so Done shows the arrow too. */
+
+static void ui_open(void)
+{
+    if (!g_open) {
+        g_open = 1;
+        open_page(g_tab);
+        g_nav = 1;
+        g_pad_dir = -1;
+        g_dirty = 1;
+    }
+}
+
+/* The rows of the page, the index among them (ROW_COUNT = Done); -1 = none. */
+static int page_count(int page)
+{
+    int i, n = 0;
+    for (i = 0; i < ROW_COUNT; i++) {
+        n += row_shown(i, page);
+    }
+    return n;
+}
+
+static int page_place(int page, int i)
+{
+    int k, n = 0;
+    for (k = 0; k < i; k++) {
+        n += row_shown(k, page);
+    }
+    return n;
+}
+
+static void ui_select(int place)
+{
+    int i, n = page_count(g_page);
+    place = place < 0 ? n : place > n ? 0 : place; /* up from the first row goes to Done, down from Done to the first */
+    for (i = 0; i < ROW_COUNT && !(row_shown(i, g_page) && page_place(g_page, i) == place); i++) {
+    }
+    g_sel = i < ROW_COUNT ? i : -1;
+    g_nav = 1;
+    g_dirty = 1;
+}
+
+/* The place of the selection among the rows and Done. */
+static int ui_place(void)
+{
+    return g_sel >= 0 ? page_place(g_page, g_sel) : page_count(g_page);
+}
+
+static void ui_change(int step)
+{
+    Row *row = g_sel >= 0 ? &g_rows[g_sel] : NULL;
+    if (!row) {
+        if (step) {
+            open_page((g_page + TABS + (step > 0 ? 1 : TABS - 1)) % TABS);
+            g_nav = 1;
+        }
+        return;
+    }
+    if (row->kind == KIND_SLIDER) {
+        int v = row->value + 5 * (step > 0 ? 1 : -1);
+        row->value = v < 0 ? 0 : v > 100 ? 100 : v; /* 5 at a time, stopped at the ends */
+        apply_volume();
+        save();
+        g_dirty = 1;
+    } else if (row->kind == KIND_CHOICE) {
+        row->value = (row->value + RR_FILTER_COUNT + (step > 0 ? 1 : RR_FILTER_COUNT - 1)) % RR_FILTER_COUNT;
+        save();
+        g_dirty = 1;
+    } else if (row->kind == KIND_TOGGLE) {
+        row->value = !row->value; /* either way: a switch has two states */
+        save();
+        g_dirty = 1;
+    }
+}
+
+/* What Enter, Space or A does to the row with the arrow: the same as a click. */
+static void ui_activate(void)
+{
+    Row *row = g_sel >= 0 ? &g_rows[g_sel] : NULL;
+    if (!row) {
+        rr_options_close(); /* Done */
+        return;
+    }
+    if (row->kind == KIND_TOGGLE) {
+        row->value = !row->value;
+        save();
+        g_dirty = 1;
+    } else if (row->kind == KIND_SLIDER) {
+        row->value = row->value >= 95 ? 0 : row->value / 5 * 5 + 5; /* back to 0 at the top */
+        apply_volume();
+        save();
+        g_dirty = 1;
+    } else if (row->kind == KIND_CHOICE) {
+        ui_change(1);
+    } else if (row->kind == KIND_PAGE) {
+        open_page(row->value);
+        if (g_page == PAGE_TOUCH) {
+            g_marked = -1;
+            rr_touch_edit_begin();
+        }
+        g_nav = 0;
+        g_dirty = 1;
+    } else if (row->kind == KIND_EXPORT) {
+        g_exported_row = g_sel;
+        if (row->key && strcmp(row->key, ADD_CLIPS_KEY) == 0) {
+#ifdef __ANDROID__
+            if (rr_android_add_video_clips) {
+                rr_android_add_video_clips();
+            }
+#endif
+            g_exported[0] = 0; /* no line here: the folder picker, then the progress over the game */
+        } else if (g_sel == RR_OPT_LOG) {
+            export_log();
+        } else {
+            export_saves();
+        }
+    }
+}
+
+static void ui_key(RrUiKey ui)
+{
+    if (ui == RR_UI_NONE) {
+        return;
+    }
+    if (ui == RR_UI_OPEN) {
+        if (g_open) {
+            rr_options_close();
+        } else {
+            ui_open();
+        }
+        return;
+    }
+    if (!g_open) {
+        return;
+    }
+    if (g_page == PAGE_TOUCH && ui != RR_UI_BACK) {
+        return; /* the touch layout page is for the pointer only; Esc and B leave it */
+    }
+    switch (ui) {
+    case RR_UI_UP: ui_select(ui_place() - 1); break;
+    case RR_UI_DOWN: ui_select(ui_place() + 1); break;
+    case RR_UI_LEFT: ui_change(-1); break;
+    case RR_UI_RIGHT: ui_change(1); break;
+    case RR_UI_OK: ui_activate(); break;
+    case RR_UI_BACK: rr_options_back(); break;
+    case RR_UI_TAB_PREV:
+    case RR_UI_TAB_NEXT:
+        open_page((g_page + TABS + (ui == RR_UI_TAB_NEXT ? 1 : TABS - 1)) % TABS);
+        g_nav = 1;
+        g_dirty = 1;
+        break;
+    default: break;
+    }
+}
+
+/* virtual-key code -> what it does. F10 opens and closes, whichever page is on. */
+static RrUiKey key_ui(int vk)
+{
+    switch (vk) {
+    case KEY_OPEN: return RR_UI_OPEN;
+    case 0x26: return RR_UI_UP;
+    case 0x28: return RR_UI_DOWN;
+    case 0x25: return RR_UI_LEFT;
+    case 0x27: return RR_UI_RIGHT;
+    case 0x0d: case 0x20: return RR_UI_OK;
+    case 0x1b: return RR_UI_BACK;
+    case 0x09: return RR_UI_TAB_NEXT;
+    default: return RR_UI_NONE;
+    }
+}
+
+int rr_options_key(int vk, int down)
+{
+    if (vk == KEY_OPEN) {
+        if (down && !g_key_gone) {
+            ui_key(RR_UI_OPEN);
+            g_key_gone = 1; /* held: its release, and its repeats, are not the game's */
+        } else if (!down) {
+            g_key_gone = 0;
+        }
+        return 1;
+    }
+    if (!g_open) {
+        return 0; /* with the panel closed the keys are the game's */
+    }
+    if (down && !g_key_gone) {
+        ui_key(key_ui(vk));
+    }
+    return 1; /* nothing reaches the game while the panel is open */
+}
+/* Pad buttons, by SDL_GAMEPAD_BUTTON_* (SDL_gamepad.h: A 0, B 1, LB 9, RB 10, D-pad 11..14). */
+enum { PAD_A = 0, PAD_B = 1, PAD_LB = 9, PAD_RB = 10, PAD_UP = 11, PAD_DOWN = 12, PAD_LEFT = 13, PAD_RIGHT = 14 };
+#define PAD_FIRST_MS 350u       /* a held direction moves again after this */
+#define PAD_REPEAT_MS 120u
+
+static RrUiKey pad_ui(int button)
+{
+    switch (button) {
+    case PAD_A: return RR_UI_OK;
+    case PAD_B: return RR_UI_BACK;
+    case PAD_LB: return RR_UI_TAB_PREV;
+    case PAD_RB: return RR_UI_TAB_NEXT;
+    case PAD_UP: return RR_UI_UP;
+    case PAD_DOWN: return RR_UI_DOWN;
+    case PAD_LEFT: return RR_UI_LEFT;
+    case PAD_RIGHT: return RR_UI_RIGHT;
+    default: return RR_UI_NONE;
+    }
+}
+
+/* A held direction moves on by itself (the selection, or a slider by 5). */
+static void pad_repeat(uint64_t now)
+{
+    if (g_pad_dir >= 0 && now >= g_pad_repeat) {
+        ui_key(pad_ui(g_pad_dir));
+        g_pad_repeat = now + PAD_REPEAT_MS;
+    }
+}
+
+int rr_options_pad(int button, int down, uint64_t now_ms)
+{
+    RrUiKey ui = pad_ui(button);
+    if (!g_open) {
+        return 0; /* the pad has no opener: with the panel closed every button is the game's */
+    }
+    if (!down) {
+        if (g_pad_dir == button) {
+            g_pad_dir = -1;
+        }
+        return 1;
+    }
+    if (g_page == PAGE_TOUCH && ui != RR_UI_BACK) {
+        return 1; /* the touch layout page is for the pointer only; B leaves it */
+    }
+    ui_key(ui);
+    if (ui == RR_UI_UP || ui == RR_UI_DOWN || ((ui == RR_UI_LEFT || ui == RR_UI_RIGHT)
+        && g_sel >= 0 && g_rows[g_sel].kind == KIND_SLIDER)) {
+        g_pad_dir = button;
+        g_pad_repeat = now_ms + PAD_FIRST_MS;
+    }
+    return 1;
+}
 
 int rr_options_take_dirty(void)
 {
@@ -636,6 +979,17 @@ int rr_options_take_dirty(void)
     d = g_dirty;
     g_dirty = 0;
     return d;
+}
+
+/* Called by the platform pump with the pad's clock: a held direction keeps moving. */
+void rr_options_tick(uint64_t now_ms)
+{
+    if (g_open && g_pad_dir >= 0) {
+        pad_repeat(now_ms);
+    }
+    if (g_banner[0] && g_banner_end && SDL_GetTicks() >= g_banner_end) {
+        g_dirty = 1;
+    }
 }
 
 int rr_options_pointer(RrTouchKind kind, uint64_t id, float x, float y)
@@ -656,6 +1010,7 @@ int rr_options_pointer(RrTouchKind kind, uint64_t id, float x, float y)
             g_dirty = 1;
             if (g_held_hit >= 0) {
                 g_sel = g_held_hit;
+                g_nav = 1;
             }
             if (g_held_hit >= 0 && g_rows[g_held_hit].kind == KIND_SLIDER) {
                 slide(g_held_hit, px);
@@ -716,8 +1071,8 @@ int rr_options_pointer(RrTouchKind kind, uint64_t id, float x, float y)
             g_dragging = 0;
             save();
         } else if (!g_open) {
-            g_open = 1;
-            open_page(g_tab);
+            ui_open();
+            g_nav = 0; /* the mouse has its arrow where it pressed */
         } else if (panel_hit(px, py) == g_held_hit) {
             if (g_held_hit >= 0 && g_rows[g_held_hit].kind == KIND_PAGE) {
                 open_page(g_rows[g_held_hit].value);
@@ -727,7 +1082,14 @@ int rr_options_pointer(RrTouchKind kind, uint64_t id, float x, float y)
                 }
             } else if (g_held_hit >= 0 && g_rows[g_held_hit].kind == KIND_EXPORT) {
                 g_exported_row = g_held_hit;
-                if (g_held_hit == RR_OPT_LOG) {
+                if (g_rows[g_held_hit].key && strcmp(g_rows[g_held_hit].key, ADD_CLIPS_KEY) == 0) {
+#ifdef __ANDROID__
+                    if (rr_android_add_video_clips) {
+                        rr_android_add_video_clips();
+                    }
+#endif
+                    g_exported[0] = 0; /* no line here: the folder picker, then the progress over the game */
+                } else if (g_held_hit == RR_OPT_LOG) {
                     export_log();
                 } else {
                     export_saves();
@@ -887,16 +1249,17 @@ static void draw_row(SDL_Renderer *r, int i)
 }
 
 /* An item of a strip, the arrow beside it while it is pressed. */
-static void draw_item(SDL_Renderer *r, Box b, const char *label, int hit)
+static void draw_item(SDL_Renderer *r, Box b, const char *label, int hit, int sel)
 {
     float u = unit();
     int held = g_held && g_held_hit == hit;
+    int on = held || sel; /* held down, or along the yellow arrow */
     float w = rr_style_width(RR_FACE_BOLD, label, 7.0f * u);
     float x = b.x + (b.w - w) * 0.5f;
-    if (held) {
+    if (on) {
         rr_style_arrow(r, x - 5.4f * u, b.y + b.h * 0.5f, 4.2f * u);
     }
-    rr_style_text(r, RR_FACE_BOLD, label, x, b.y + b.h * 0.5f, 7.0f * u, held ? rr_yellow : rr_mint);
+    rr_style_text(r, RR_FACE_BOLD, label, x, b.y + b.h * 0.5f, 7.0f * u, on ? rr_yellow : rr_mint);
 }
 
 static void draw_touch_page(SDL_Renderer *r)
@@ -918,39 +1281,85 @@ static void draw_touch_page(SDL_Renderer *r)
     snprintf(text, sizeof text, "Size: %s  %d%%", g_marked >= 0 ? rr_touch_name(g_marked) : "all buttons", size);
     rr_style_text(r, RR_FACE_BOLD, text, p.x + 5.0f * u, p.y + 10.6f * u, 6.4f * u, rr_yellow);
     if (g_marked >= 0) {
-        draw_item(r, bar_all(), "Size all", HIT_ALL);
+        draw_item(r, bar_all(), "Size all", HIT_ALL, 0);
     }
     draw_meter(r, bar_track(), SDL_clamp((float)(size - 50) / 150.0f, 0.0f, 1.0f));
-    draw_item(r, bar_push(0), "Reset", HIT_RESET);
-    draw_item(r, bar_push(1), "Cancel", HIT_BACK);
-    draw_item(r, bar_push(2), "Save", HIT_DONE);
+    draw_item(r, bar_push(0), "Reset", HIT_RESET, 0);
+    draw_item(r, bar_push(1), "Cancel", HIT_BACK, 0);
+    draw_item(r, bar_push(2), "Save", HIT_DONE, 0);
+}
+
+/* Width of a banner line at its normal size. */
+static float banner_width(const char *s, float size)
+{
+    return rr_style_width(RR_FACE_BOLD, s, size);
+}
+
+/* Measured first: one line when it fits, else two at the last space, shrunk to fit (never below 60 %). */
+static void banner_fit(void)
+{
+    float size = 6.5f * unit();
+    rr_style_fit_banner(g_banner, size, (float)g_w - 6.0f * unit(), banner_width, &g_banner_fit);
+    g_banner_px = g_h;
+}
+
+/* One line of the strip at the top: a dark band and the text centred in it, at top + 5 * u. The text is what the
+ * face can draw: the fit made it safe (rr_style_safe: ASCII as it is, one '?' per other character). */
+static void draw_banner_line(SDL_Renderer *r, const char *line, float top, float u, float size)
+{
+    rr_style_rect(r, (Box){ 0.0f, top, (float)g_w, 10.0f * u }, rgba(0, 0, 0, 0.62f));
+    rr_style_utext(r, RR_FACE_BOLD, line, ((float)g_w - rr_style_text_width(RR_FACE_BOLD, line, size)) * 0.5f,
+                   top + 5.0f * u, size, rr_mint);
 }
 
 static void draw_banner(SDL_Renderer *r)
 {
     float u = unit();
-    float size = 6.5f * u;
-    Box b = { 0.0f, 0.0f, (float)g_w, 10.0f * u };
-    rr_style_rect(r, b, rgba(0, 0, 0, 0.62f));
-    rr_style_text(r, RR_FACE_BOLD, g_banner, ((float)g_w - rr_style_width(RR_FACE_BOLD, g_banner, size)) * 0.5f,
-                  b.h * 0.5f, size, rr_mint);
+    float size = 6.5f * u * g_banner_fit.scale;
+    char first[512];
+    char second[512];
+    size_t n, cut;
+    if (g_banner_px != g_h || g_banner_left != g_left || g_banner_right != g_right || g_banner_w != g_w) {
+        banner_fit();
+    }
+    if (g_banner_fit.lines < 2) {
+        draw_banner_line(r, g_banner_fit.text, 0.0f, u, size);
+        return;
+    }
+    n = g_banner_fit.brk;
+    if (n > sizeof first - 1) {
+        n = sizeof first - 1;
+    }
+    memcpy(first, g_banner_fit.text, n);
+    first[n] = 0;
+    cut = g_banner_fit.text[n] == ' ' ? n + 1 : n; /* a cut word: the character at n begins line 2 */
+    snprintf(second, sizeof second, "%s", g_banner_fit.text + cut);
+    draw_banner_line(r, first, 0.0f, u, size);
+    draw_banner_line(r, second, 10.0f * u, u, size);
 }
 
 void rr_options_banner(const char *text, int ms)
 {
-    size_t n = 0;
+    char safe[BANNER_MAX];
     if (!text) {
         text = "";
     }
-    if (ms == 0 && strcmp(text, g_banner) == 0) {
+    rr_style_safe(text, safe, sizeof g_banner);
+    if (ms == 0 && strcmp(safe, g_banner) == 0) {
         return;
     }
-    for (; text[n] && n + 1 < sizeof g_banner; n++) {
-        g_banner[n] = text[n] >= 32 && text[n] < 127 ? text[n] : '?'; /* what the font has */
-    }
-    g_banner[n] = 0;
+    snprintf(g_banner, sizeof g_banner, "%s", safe);
+    g_banner_fit.lines = 1;
+    g_banner_px = -1; /* fitted when drawn */
     g_banner_end = ms > 0 ? SDL_GetTicks() + (Uint64)ms : 0;
     g_dirty = 1;
+}
+
+void rr_options_banner_shown(char *out, size_t cap)
+{
+    if (cap) {
+        snprintf(out, cap, "%s", g_banner);
+    }
 }
 
 static void draw_tab(SDL_Renderer *r, int tab)
@@ -1011,7 +1420,7 @@ static void draw_panel(SDL_Renderer *r, SDL_Texture *picture, float scale)
     for (i = 0; i < TABS; i++) {
         draw_tab(r, i);
     }
-    for (i = 0; i < RR_OPT_COUNT; i++) {
+    for (i = 0; i < ROW_COUNT; i++) {
         if (row_shown(i, g_page)) {
             draw_row(r, i);
         }
@@ -1020,8 +1429,20 @@ static void draw_panel(SDL_Renderer *r, SDL_Texture *picture, float scale)
         draw_preview(r, picture, scale);
         SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
     }
+#ifndef __ANDROID__
+    if (g_page == PAGE_CONTROLS) { /* how the panel itself opens and closes on a PC; a phone has the gauge */
+        Box last = row_box(RR_OPT_TOUCH);
+        rr_style_text(r, RR_FACE_BODY, "F10 opens and closes this panel. Alt+Enter switches full screen.",
+                      p.x + 8.0f * u, last.y + last.h + 6.0f * u, 5.3f * u, rr_faint);
+    }
+#endif
     rr_style_rect(r, strip, rgba(0, 0, 0, 0.55f));
-    draw_item(r, done_box(), "Done", HIT_DONE);
+    if (net_race_line()) { /* the game goes on behind the panel in a network race */
+        float w = rr_style_width(RR_FACE_BOLD, NET_RACE_LINE, 6.0f * u);
+        rr_style_text(r, RR_FACE_BOLD, NET_RACE_LINE, p.x + (p.w - w) * 0.5f, done_box().y + done_box().h * 0.5f, 6.0f * u,
+                      rr_orange);
+    }
+    draw_item(r, done_box(), "Done", HIT_DONE, g_nav && g_sel < 0);
 }
 
 void rr_options_draw(SDL_Renderer *r, SDL_Texture *picture, float scale)
