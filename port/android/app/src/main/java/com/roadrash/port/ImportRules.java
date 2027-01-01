@@ -151,8 +151,8 @@ final class ImportRules {
         final List<Entry> gameFiles = new ArrayList<>();
         /** Top-level game folders the picked folder holds, in lower case. */
         final List<String> topDirs = new ArrayList<>();
-        /** Names directly in AUDIO (lower case): to see whether AUDIO/MUSIC is there. */
-        final List<String> audioNames = new ArrayList<>();
+        /** Every folder the listing walked, as its full path in lower case ("audio/music"). */
+        final java.util.Set<String> dirs = new java.util.HashSet<>();
         /** Sum of the sizes to copy, or -1 when a size or the free space is unknown ("n MB" only). */
         long total = -1L;
         /** What stopped the listing, or null. */
@@ -186,7 +186,8 @@ final class ImportRules {
                                 out.topDirs.add(e.name().toLowerCase(Locale.ROOT));
                                 walk.add(p);
                             }
-                        } else if (wantedFile(e.name())) {
+                        } else if (wantedFile(e.name()) && !adding) {
+                            // Adding clips touches nothing but VIDEO: no exe, dll or old save of the folder.
                             out.gameFiles.add(e);
                             addToCopy(out, installed, p, e);
                         }
@@ -195,6 +196,9 @@ final class ImportRules {
                     boolean video = dir.get(0).equalsIgnoreCase(VIDEO_DIR);
                     if (e.dir) {
                         if (!video || dir.size() == 1) {
+                            if (!video) {
+                                out.dirs.add(join(p).toLowerCase(Locale.ROOT)); // AUDIO/MUSIC, DATA/..., IMAGES/...
+                            }
                             walk.add(p); // AUDIO/MUSIC, DATA/... and VIDEO/RAT, VIDEO/SPORT, VIDEO/SUPER
                         }
                         continue;
@@ -202,9 +206,6 @@ final class ImportRules {
                     if (video && (dir.size() > 1 || videoLeftOut(e.name()))) {
                         // clips are VIDEO/*.AVI only: no .MP4, nothing from VIDEO's subfolders
                         continue;
-                    }
-                    if (dir.size() == 1 && dir.get(0).equalsIgnoreCase("AUDIO")) {
-                        out.audioNames.add(e.name().toLowerCase(Locale.ROOT));
                     }
                     out.gameFiles.add(e);
                     addToCopy(out, installed, p, e);
@@ -343,8 +344,7 @@ final class ImportRules {
         if (want.size() == 1) {
             return has(listing.topDirs, want.get(0));
         }
-        return listing.topDirs.contains(want.get(0).toLowerCase(Locale.ROOT))
-            && (listing.audioNames.contains(want.get(1).toLowerCase(Locale.ROOT)) || hasPickedFile(listing, want));
+        return listing.dirs.contains(join(want).toLowerCase(Locale.ROOT));
     }
 
     /** Whether the gamedata folder has at least one VIDEO/*.AVI the port plays: the clips are there. */
@@ -510,21 +510,29 @@ final class ImportRules {
      * size and modification time. A program that cannot be hashed is not the known one: false,
      * never an exception.
      */
-    static boolean isKnownProgram(HashCache cache, String key, long size, Bytes program) {
-        if (size <= 0) {
-            return false;
+    static boolean isKnownProgram(HashCache cache, String key, long size, Bytes program) throws Exception {
+        return isKnownProgram(cache, key, size, program, EXE_SHA256);
+    }
+
+    /**
+     * The same with the hash to compare against given: the tests use a made-up program (the
+     * app always passes ImportRules.EXE_SHA256 through the method above).
+     *
+     * size: the size the listing gave, or -1 when the provider gave none: then the program is
+     * read and hashed like any other (the file can be larger than 0; only an empty one, size 0,
+     * is refused). A read error is thrown (an IOException of the reader), NOT "false": the file
+     * could not be read, which is not the same as another version.
+     */
+    static boolean isKnownProgram(HashCache cache, String key, long size, Bytes program, String want) throws Exception {
+        if (size == 0) {
+            return false; // an empty file is not the program
         }
         long modified = program.modified();
         Stamp known = cache.get(key, size, modified);
         if (known != null) {
             return known.matches;
         }
-        boolean matches;
-        try {
-            matches = sha256(program).equals(EXE_SHA256);
-        } catch (Exception e) {
-            return false;
-        }
+        boolean matches = sha256(program).equals(want);
         cache.put(key, size, modified, matches);
         return matches;
     }

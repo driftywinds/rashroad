@@ -50,6 +50,18 @@ final class AssetImporter {
     private AssetImporter() {
     }
 
+    /** The SHA-256 the program is checked against: the known one, unless a test changed it. */
+    private static volatile String exeSha = ImportRules.EXE_SHA256;
+
+    /**
+     * Tests only (package-private, never called by the app): lets a made-up program count as the
+     * known one, so the importer can be tested on a JVM without the real game. Set back to
+     * ImportRules.EXE_SHA256 after the test.
+     */
+    static void setKnownExeForTest(String sha256) {
+        exeSha = sha256;
+    }
+
     /** The files of filesDir/gamedata as ImportRules looks at them (names without regard to case). */
     static ImportRules.Installed installed(final File filesDir) {
         final File gameDir = new File(filesDir, GAMEDATA_DIR);
@@ -159,6 +171,8 @@ final class AssetImporter {
         final ContentResolver resolver;
         final Uri treeUri;
         final Map<String, Doc> docs = new LinkedHashMap<>();
+        /** Folders listed so far: lower-case path -> document id (a folder has no size, so no Doc). */
+        final Map<String, String> dirs = new LinkedHashMap<>();
 
         Picked(ContentResolver resolver, Uri treeUri) {
             this.resolver = resolver;
@@ -169,11 +183,10 @@ final class AssetImporter {
             String parentRel = String.join("/", dir);
             String parentId = DocumentsContract.getTreeDocumentId(treeUri);
             if (!parentRel.isEmpty()) {
-                Doc p = docs.get(parentRel.toLowerCase(Locale.ROOT));
-                if (p == null) {
+                parentId = dirs.get(parentRel.toLowerCase(Locale.ROOT));
+                if (parentId == null) {
                     throw new IOException("no document for " + parentRel);
                 }
-                parentId = p.docId;
             }
             Uri uri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentId);
             List<ImportRules.Entry> out = new ArrayList<>();
@@ -197,7 +210,9 @@ final class AssetImporter {
                     }
                     String rel = parentRel.isEmpty() ? name : parentRel + "/" + name;
                     boolean isDir = DocumentsContract.Document.MIME_TYPE_DIR.equals(mime);
-                    if (!isDir) {
+                    if (isDir) {
+                        dirs.put(rel.toLowerCase(Locale.ROOT), docId);
+                    } else {
                         docs.put(rel.toLowerCase(Locale.ROOT), new Doc(docId, rel, size));
                     }
                     List<String> path = new ArrayList<>();
@@ -210,14 +225,20 @@ final class AssetImporter {
             return out;
         }
 
-        /** A seekable stream on a document (for the SHA-256 of the program). The caller closes it. */
+        /**
+         * A stream on a document (for the SHA-256 of the program). The caller closes it.
+         * ParcelFileDescriptor.AutoCloseInputStream: it reads from the descriptor AND closes the
+         * ParcelFileDescriptor when the stream is closed. Making a FileInputStream from
+         * getFileDescriptor() instead would leave the ParcelFileDescriptor to the garbage
+         * collector, which closes the descriptor (and the reading with it) during the hashing.
+         */
         InputStream openStream(Doc d) throws IOException {
             android.os.ParcelFileDescriptor pfd = resolver.openFileDescriptor(
                 DocumentsContract.buildDocumentUriUsingTree(treeUri, d.docId), "r");
             if (pfd == null) {
                 throw new IOException("cannot open " + d.rel);
             }
-            return new FileInputStream(pfd.getFileDescriptor());
+            return new android.os.ParcelFileDescriptor.AutoCloseInputStream(pfd);
         }
 
         public ImportRules.Bytes open(List<String> path) throws Exception {
@@ -225,13 +246,14 @@ final class AssetImporter {
             if (d == null) {
                 throw new IOException("not listed: " + String.join("/", path));
             }
-            final FileInputStream in = (FileInputStream) openStream(d);
+            final InputStream in = openStream(d);
             return new ImportRules.Bytes() {
                 private long pos = 0L;
 
                 public int read(long off, byte[] buf, int n) throws Exception {
+                    // The SHA-256 reads from 0 upward in one pass: never seek when it is in step.
                     if (off != pos) {
-                        in.getChannel().position(off);
+                        ((FileInputStream) in).getChannel().position(off);
                     }
                     int r = in.read(buf, 0, n);
                     if (r > 0) {
@@ -355,9 +377,16 @@ final class AssetImporter {
         if (space.shortBefore()) {
             throw new OutOfSpace(space.missing());
         }
-        if (!adding && !programIsKnown(picked, gameDir)) {
-            // Checked before a byte is copied: a different version is refused straight away.
-            throw new NotTheGame(ImportRules.GAME_EXE, true);
+        if (!adding) {
+            // Checked before a byte is copied: a different version is refused straight away, and a
+            // program that cannot be read is "could not be read" (not "another version").
+            Exe exe = programState(picked, gameDir);
+            if (exe == Exe.UNREADABLE) {
+                throw new Unreadable("cannot read " + ImportRules.GAME_EXE, null);
+            }
+            if (exe != Exe.KNOWN) {
+                throw new NotTheGame(ImportRules.GAME_EXE, true);
+            }
         }
         // Adding clips over the game: the game's bytes are the part of the data set already in place.
         long base = adding ? ImportRules.GAME_BYTES : 0L;
@@ -365,12 +394,15 @@ final class AssetImporter {
         int copied = 0;
         long copiedBytes = 0L;
         for (ImportRules.Entry e : listing.toCopy) {
-            String rel = ImportRules.join(e.path);
-            Doc d = picked.docs.get(rel.toLowerCase(Locale.ROOT));
+            // Where to read it from: the picked path, which is the destination itself except when
+            // the clips folder (VIDEO) was picked directly (then the picked name, into VIDEO/).
+            List<String> src = listing.srcPath.get(e);
+            Doc d = picked.docs.get(ImportRules.join(src != null ? src : e.path).toLowerCase(Locale.ROOT));
             if (d == null) {
-                throw new Unreadable("entry went away: " + rel, null);
+                throw new Unreadable("entry went away: " + ImportRules.join(e.path), null);
             }
-            File dst = new File(gameDir, d.rel);
+            // Where it goes: the listing's destination path, under the app's game folder.
+            File dst = new File(gameDir, ImportRules.join(e.path));
             try {
                 Uri docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, d.docId);
                 long n = copyDocument(resolver, docUri, dst, space, e.size, copiedBytes, listener);
@@ -389,7 +421,11 @@ final class AssetImporter {
             throw new NotTheGame(firstMissing(gameDir));
         }
         if (!adding) {
-            if (!installedProgramIsKnown(gameDir)) {
+            Exe exe = installedProgramState(gameDir);
+            if (exe == Exe.UNREADABLE) {
+                throw new Unreadable("cannot read the installed " + ImportRules.GAME_EXE, null);
+            }
+            if (exe != Exe.KNOWN) {
                 throw new NotTheGame(ImportRules.GAME_EXE, true);
             }
             if (!new File(gameDir, DONE_MARKER).createNewFile()) {
@@ -400,23 +436,29 @@ final class AssetImporter {
         return copied;
     }
 
+    /** The answer about the program: another version (false), the known one (true), or not readable. */
+    private enum Exe { WRONG, KNOWN, UNREADABLE }
+
     /**
-     * True when the program the app will run after this import is the known version: the
-     * picked one when the folder has it, otherwise the one the app has already.
+     * What the program the app will run after this import is: the picked one when the folder
+     * has it, otherwise the one the app has already. A file that cannot be opened or read is
+     * UNREADABLE (a read error, not another version): the provider may refuse the open or fail
+     * half-way, and the size the listing gave may be -1 when the provider gives none.
      */
-    private static boolean programIsKnown(Picked picked, File gameDir) {
+    private static Exe programState(Picked picked, File gameDir) {
         Doc d = picked.docs.get(ImportRules.GAME_EXE.toLowerCase(Locale.ROOT));
         if (d != null) {
             try (InputStream in = picked.openStream(d)) {
-                final FileInputStream fis = (FileInputStream) in;
+                final InputStream stream = in;
                 ImportRules.Bytes bytes = new ImportRules.Bytes() {
                     private long pos = 0L;
 
                     public int read(long off, byte[] buf, int n) throws Exception {
+                        // One pass from 0 upward: never seek when it is in step (a pipe cannot seek).
                         if (off != pos) {
-                            fis.getChannel().position(off);
+                            ((FileInputStream) stream).getChannel().position(off);
                         }
-                        int r = fis.read(buf, 0, n);
+                        int r = stream.read(buf, 0, n);
                         if (r > 0) {
                             pos = off + r;
                         }
@@ -424,23 +466,24 @@ final class AssetImporter {
                     }
 
                     public long modified() {
-                        return -1L;
+                        return -1L; // SAF gives no modification time: the hash is not remembered
                     }
                 };
-                return ImportRules.isKnownProgram(EXE_HASHES, "saf:" + d.docId, d.size, bytes);
+                return ImportRules.isKnownProgram(EXE_HASHES, "saf:" + d.docId, d.size, bytes, exeSha)
+                    ? Exe.KNOWN : Exe.WRONG;
             } catch (Exception e) {
                 Log.e(TAG, "cannot read " + ImportRules.GAME_EXE, e);
-                return false;
+                return Exe.UNREADABLE;
             }
         }
-        return installedProgramIsKnown(gameDir);
+        return installedProgramState(gameDir);
     }
 
-    /** True when the program in the app's game folder is the known version (hashed once per file). */
-    private static boolean installedProgramIsKnown(File gameDir) {
+    /** What the program in the app's game folder is (hashed once per file: size and modification time). */
+    private static Exe installedProgramState(File gameDir) {
         File exe = find(gameDir, ImportRules.split(ImportRules.GAME_EXE));
-        if (exe == null || !exe.isFile() || exe.length() <= 0) {
-            return false;
+        if (exe == null || !exe.isFile()) {
+            return Exe.WRONG; // no program at all: not the game (the caller says what is missing)
         }
         ImportRules.Bytes bytes = new ImportRules.Bytes() {
             public int read(long off, byte[] buf, int n) throws Exception {
@@ -454,7 +497,13 @@ final class AssetImporter {
                 return exe.lastModified();
             }
         };
-        return ImportRules.isKnownProgram(EXE_HASHES, "file:" + exe.getAbsolutePath(), exe.length(), bytes);
+        try {
+            return ImportRules.isKnownProgram(EXE_HASHES, "file:" + exe.getAbsolutePath(), exe.length(), bytes, exeSha)
+                ? Exe.KNOWN : Exe.WRONG;
+        } catch (Exception e) {
+            Log.e(TAG, "cannot read " + exe, e);
+            return Exe.UNREADABLE;
+        }
     }
 
     private static String firstMissing(File gameDir) {

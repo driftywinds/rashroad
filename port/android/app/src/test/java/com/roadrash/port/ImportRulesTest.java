@@ -263,7 +263,7 @@ public final class ImportRulesTest {
         eq(jdkHex(padded), ImportRules.sha256(data(padded, 0L)), "55-byte tail");
     }
 
-    static void hashCacheHashesOnceAndTrustsSizeAndMtime() {
+    static void hashCacheHashesOnceAndTrustsSizeAndMtime() throws Exception {
         ImportRules.HashCache cache = new ImportRules.HashCache();
         final byte[] fake = "not the real exe".getBytes(StandardCharsets.US_ASCII);
         final int[] reads = {0};
@@ -302,7 +302,19 @@ public final class ImportRulesTest {
                 return 5L;
             }
         };
-        check(!ImportRules.isKnownProgram(c2, "/g/RoadRash95.exe", 5, fails), "unreadable program is refused, no throw");
+        // A read error is thrown (the caller says "could not be read"), never confused with another version.
+        boolean threw = false;
+        try {
+            ImportRules.isKnownProgram(c2, "/g/RoadRash95.exe", 5, fails);
+        } catch (java.io.IOException e) {
+            threw = true;
+        }
+        check(threw, "a read error while hashing is thrown, not reported as another version");
+        // A provider that gives no size (-1): the program is hashed like any other, not refused.
+        byte[] abc = "abc".getBytes(StandardCharsets.US_ASCII);
+        check(ImportRules.isKnownProgram(c2, "/g/RoadRash95.exe", -1, data(abc, 7L),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"), "unknown size (-1) is hashed");
+        check(!ImportRules.isKnownProgram(c2, "/g/RoadRash95.exe", -1, data(abc, 8L), ImportRules.EXE_SHA256), "unknown size: other bytes are another version");
     }
 
     // ---- listing ------------------------------------------------------------------------------
@@ -399,7 +411,7 @@ public final class ImportRulesTest {
         eq("GLOBAL.RSC", ImportRules.missingRequired(n, new Mem(), false), "a folder with only the program: first missing data file");
     }
 
-    static void aProgramThatIsNotTheGameIsRefusedByTheHash() {
+    static void aProgramThatIsNotTheGameIsRefusedByTheHash() throws Exception {
         ImportRules.HashCache cache = new ImportRules.HashCache();
         byte[] good = bytes(1024, 1);
         // The known constant is for the real program; for the test the hash of this fake one is not it.
@@ -834,5 +846,7 @@ public final class ImportRulesTest {
         eq("469 of 469 MB", a.next(500L), "all done");
     }
 }
+
+
 
 

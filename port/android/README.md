@@ -116,7 +116,7 @@ modified by the Android work.
 
 ## Tests (JVM, no Android SDK needed)
 
-`app/src/test/java/com/roadrash/port/ImportRulesTest.java` is a plain `main` with 602 checks
+`app/src/test/java/com/roadrash/port/ImportRulesTest.java` is a plain `main` with 604 checks
 (no JUnit in the project). Run it with any JDK 17:
 
 ```
@@ -124,7 +124,16 @@ javac -d out app/src/main/java/com/roadrash/port/ImportRules.java app/src/main/j
 java -cp out com.roadrash.port.ImportRulesTest
 ```
 
+`app/src/test/java/com/roadrash/port/AssetImporterTest.java` runs the real `AssetImporter.importTree`
+against a made-up game tree on disk, through the Android stand-ins in `app/src/test/stubs`
+(`ContentResolver` serves a folder as the system document provider does; document ids are
+`primary:Games/RoadRash/AUDIO` style). Optional, first argument: a real game folder, read only,
+copied into the scratch folder named by the second argument and compared byte for byte:
 
+```
+javac -d out $(find app/src/test/stubs -name '*.java') app/src/main/java/com/roadrash/port/ImportRules.java app/src/main/java/com/roadrash/port/ImportState.java app/src/main/java/com/roadrash/port/AssetImporter.java app/src/test/java/com/roadrash/port/AssetImporterTest.java
+java -cp out com.roadrash.port.AssetImporterTest [<game folder> <scratch folder>]
+```
 
 ## 16 KB pages and the 4 GiB guest window
 

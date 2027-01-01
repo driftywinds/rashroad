@@ -51,4 +51,10 @@ jobs:
           mkdir -p /tmp/rr-java
           javac -d /tmp/rr-java app/src/main/java/com/roadrash/port/ImportRules.java app/src/main/java/com/roadrash/port/ImportState.java app/src/test/java/com/roadrash/port/ImportRulesTest.java
           java -cp /tmp/rr-java com.roadrash.port.ImportRulesTest
+      - name: JVM test of the real importer on a made-up game tree (Android stand-ins in app/src/test/stubs)
+        working-directory: port/android
+        run: |
+          mkdir -p /tmp/rr-importer
+          javac -d /tmp/rr-importer $(find app/src/test/stubs -name '*.java') app/src/main/java/com/roadrash/port/ImportRules.java app/src/main/java/com/roadrash/port/ImportState.java app/src/main/java/com/roadrash/port/AssetImporter.java app/src/test/java/com/roadrash/port/AssetImporterTest.java
+          java -cp /tmp/rr-importer com.roadrash.port.AssetImporterTest
 
