@@ -1,4 +1,4 @@
-# Status (2027-01-01, v1.3.5)
+# Status (2027-01-01, v1.3.6)
 
 "Checked" means seen in a scripted run or a test on Windows x64. Older notes in `docs/hle/` describe
 earlier states; where they disagree, this file is current.
@@ -71,8 +71,9 @@ Named "Road Rash" (the game names its own window DigitalVideo), with the icon of
 ## Options panel
 Drawn over the finished picture; the game's code and data are untouched. To add an option, add a value to
 `RrOption` and a row to `g_rows` in `platform/options.c`.
-Its pages are tabs: Video (widescreen, screen filter), Audio (three volumes), Controls (only on a touch device) and
-Export (saves; on Android also the log). It opens on the tab used last in this run.
+Its pages are tabs: Video (widescreen, screen filter), Audio (three volumes), Controls (touch buttons; on a PC too, where they only show in the editor) and
+Export (saves and log). On a PC Export log writes `road-rash-log.txt` to the save folder and opens it: the file that
+`play.ps1` or the launcher sends stderr to (`os_log_path`), and the run before. Without such a file it says so. It opens on the tab used last in this run.
 
 Screen filters (`platform/screenfilter.c`, `screen_filter=<0..4>` in `port_options.txt`, off by default) change only how
 the finished picture reaches the screen: Sharp, Scanlines, CRT, CRT curved. They are not shader programs but plain

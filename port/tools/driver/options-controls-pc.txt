@@ -1,0 +1,23 @@
+# by mouse in the default PC window: Controls tab, page for the touch buttons (moves KICK, saves), Export log
+6000 key down 32
+6100 key up 32
+0 text Electronic Arts
+800 key down 32
+900 key up 32
+10000 window move 225 90
+12000 window down 225 90
+12100 window up 225 90
+15000 window down 590 200
+15100 window up 590 200
+18000 window down 500 338
+18100 window up 500 338
+20000 window down 270 550
+20200 window move 350 600
+20400 window move 420 650
+20600 window up 420 650
+24000 window down 694 305
+24100 window up 694 305
+27000 window down 774 200
+27100 window up 774 200
+30000 window down 500 480
+30100 window up 500 480

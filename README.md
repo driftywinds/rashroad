@@ -35,9 +35,9 @@ Tap the small dash gauge; drag it to move it.
   - **Widescreen** (experimental): races show more of the roadside. Menus and clips keep their shape.
   - **Screen filter**: Sharp, Scanlines, CRT or CRT curved, with a preview. Off by default.
 - **Audio**: volume for everything, music and game sounds.
-- **Controls** (touch screens): move and resize every button.
+- **Controls**: move and resize every touch button.
 - **Export**: on Android copies all saved games, or the log for a problem report, to `Download/Road Rash`
-  (Android 10 or newer; older versions can share the log).
+  (Android 10 or newer; older versions can share the log). On a PC both are put in the save folder, which opens.
 
 ## Multiplayer
 One player hosts, the others join. In Mano-a-Mano:

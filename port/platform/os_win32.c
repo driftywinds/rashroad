@@ -14,6 +14,17 @@ typedef struct OsThreadStart {
     void *arg;
 } OsThreadStart;
 
+int os_log_path(char *out, size_t cap)
+{
+    HANDLE h = (HANDLE)_get_osfhandle(_fileno(stderr));
+    DWORD n;
+    if (h == INVALID_HANDLE_VALUE || (intptr_t)h == -2 || GetFileType(h) != FILE_TYPE_DISK) {
+        return 0;
+    }
+    n = GetFinalPathNameByHandleA(h, out, (DWORD)cap, FILE_NAME_NORMALIZED);
+    return n > 0 && n < cap;
+}
+
 static DWORD WINAPI os_thread_trampoline(LPVOID arg)
 {
     OsThreadStart s = *(OsThreadStart *)arg;

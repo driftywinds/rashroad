@@ -154,6 +154,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, LPWSTR args, int show) {
     SetEnvironmentVariableW(L"RR_VIDEO_HEADLESS", NULL);
     if (!g_quiet) SetEnvironmentVariableW(L"RR_INPUT_SCRIPT", NULL);
     path_of(log, L"port\\recomp\\logs\\play.err.log");
+    path_of(from, L"port\\recomp\\logs\\play.err.log.previous"); /* Options > Export log adds it */
+    MoveFileExW(log, from, MOVEFILE_REPLACE_EXISTING);
     _snwprintf(cmd, LONG_PATH * 2, L"\"%ls\" \"%ls\"", exe, game);
     HANDLE p = start(cmd, g_root, log);
     if (!p) { say(MB_ICONERROR, L"The game could not be started (error %lu).", GetLastError()); return 1; }

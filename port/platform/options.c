@@ -8,6 +8,7 @@
 #include "../hle/hle.h"
 #include "../hle/api.h"
 #include "../hle/audio_mix.h"
+#include "os.h"
 #include "style.h"
 #include "screenfilter.h"
 
@@ -15,15 +16,6 @@ typedef enum { KIND_TOGGLE, KIND_CHOICE, KIND_PAGE, KIND_SLIDER, KIND_EXPORT } K
 /* The first ones are tabs, in their order; PAGE_TOUCH is opened by a row. */
 enum { PAGE_VIDEO, PAGE_AUDIO, PAGE_CONTROLS, PAGE_EXPORT, TABS, PAGE_TOUCH = TABS };
 static const char *const g_tabs[TABS] = { "Video", "Audio", "Controls", "Export" };
-/* On a phone the player cannot get at the app's files, so the log can be exported there too.
- * -DRR_OPTIONS_PHONE=1 shows it in a PC build, to look at it. */
-#ifndef RR_OPTIONS_PHONE
-#ifdef __ANDROID__
-#define RR_OPTIONS_PHONE 1
-#else
-#define RR_OPTIONS_PHONE 0
-#endif
-#endif
 
 typedef struct {
     const char *key;   /* name in the settings file, NULL = nothing to store */
@@ -37,13 +29,14 @@ typedef struct {
 static Row g_rows[RR_OPT_COUNT] = {
     { "widescreen", "Widescreen", "Races show more of the roadside. Experimental.", PAGE_VIDEO, KIND_TOGGLE, 0 },
     { "screen_filter", "Screen filter", "", PAGE_VIDEO, KIND_CHOICE, RR_FILTER_OFF },
-    { NULL, "Customise touch controls", "Move the race buttons and change their size", PAGE_CONTROLS, KIND_PAGE, PAGE_TOUCH },
-#if RR_OPTIONS_PHONE
+    { NULL, "Customise touch controls", "Touch screens: move the race buttons, change their size", PAGE_CONTROLS, KIND_PAGE, PAGE_TOUCH },
+#ifdef __ANDROID__
     { NULL, "Export saves", "Copy your saved games to the Download folder", PAGE_EXPORT, KIND_EXPORT, 0 },
+    { NULL, "Export log", "For problem reports. Shows your player name and server address.", PAGE_EXPORT, KIND_EXPORT, 0 },
 #else
     { NULL, "Export saves", "Open the folder with your saved games", PAGE_EXPORT, KIND_EXPORT, 0 },
+    { NULL, "Export log", "For problem reports. Shows your player name, server and folders.", PAGE_EXPORT, KIND_EXPORT, 0 },
 #endif
-    { NULL, "Export log", "For problem reports. Shows your player name and server address.", PAGE_EXPORT, KIND_EXPORT, 0 },
     { "volume_master", "General", "", PAGE_AUDIO, KIND_SLIDER, 100 },
     { "volume_music", "Music", "", PAGE_AUDIO, KIND_SLIDER, 100 },
     { "volume_sounds", "Game sounds", "", PAGE_AUDIO, KIND_SLIDER, 100 },
@@ -87,10 +80,9 @@ static int g_dragging;
 static float g_down_x, g_down_y;
 
 /* The page for the touch controls: a small bar, and the controls themselves to drag. */
-static int g_touch;            /* the device is played by touch */
 static int g_marked = -1;      /* the control the size slider is for; -1 = all */
 static float g_bar_x = 0.5f;   /* centre of the bar, 0..1 of the window */
-static float g_bar_y = 0.42f;
+static float g_bar_y = -1.0f;  /* not placed yet */
 static float g_grab_x, g_grab_y; /* from the finger to the centre of what it drags */
 
 /* A line of text at the top of the screen. */
@@ -235,10 +227,9 @@ int rr_options_get(RrOption option)
 }
 
 /* ---- places ---- */
-void rr_options_layout(int w, int h, int left, int right, float alpha, int touch)
+void rr_options_layout(int w, int h, int left, int right, float alpha)
 {
     load();
-    g_touch = touch;
     g_w = w;
     g_h = h;
     g_left = left;
@@ -272,12 +263,7 @@ static float unit(void)
 
 static int row_shown(int i, int page)
 {
-    return g_rows[i].page == page && (i != RR_OPT_LOG || RR_OPTIONS_PHONE);
-}
-
-static int tab_shown(int tab)
-{
-    return tab != PAGE_CONTROLS || g_touch;
+    return g_rows[i].page == page;
 }
 
 /* Which place row i has on its page; for RR_OPT_COUNT, how many rows the open page has. */
@@ -336,16 +322,9 @@ static Box tab_box(int tab)
     float u = unit();
     Box p = panel_box();
     Box b;
-    int n = 0;
-    int at = 0;
-    int i;
-    for (i = 0; i < TABS; i++) {
-        at += i < tab && tab_shown(i);
-        n += tab_shown(i);
-    }
-    b.w = (p.w - 6.0f * u) / (float)n;
+    b.w = (p.w - 6.0f * u) / (float)TABS;
     b.h = 11.0f * u;
-    b.x = p.x + 3.0f * u + b.w * (float)at;
+    b.x = p.x + 3.0f * u + b.w * (float)tab;
     b.y = p.y + 14.5f * u;
     return b;
 }
@@ -391,6 +370,9 @@ static Box bar_box(void)
 {
     float u = unit();
     Box b;
+    if (g_bar_y < 0.0f) {
+        g_bar_y = g_w < 1.6f * (float)g_h ? 0.19f : 0.42f; /* a narrow window: above KICK, not over it */
+    }
     b.w = 84.0f * u;
     b.h = 37.0f * u;
     b.x = SDL_clamp(g_bar_x * (float)g_w - b.w * 0.5f, 0.0f, (float)g_w - b.w);
@@ -486,7 +468,7 @@ static int panel_hit(float x, float y)
         return HIT_DONE;
     }
     for (i = 0; i < TABS; i++) {
-        if (tab_shown(i) && in_box(tab_box(i), x, y)) {
+        if (in_box(tab_box(i), x, y)) {
             return HIT_TAB - i;
         }
     }
@@ -499,11 +481,9 @@ static int panel_hit(float x, float y)
 }
 
 /* ---- input ---- */
-static void export_saves(void)
+#ifndef __ANDROID__
+static int open_save_folder(void)
 {
-#ifdef __ANDROID__
-    rr_android_export_saves(g_exported, sizeof g_exported);
-#else
     char url[1100];
 #ifdef _WIN32
     char *p;
@@ -515,7 +495,37 @@ static void export_saves(void)
 #else
     snprintf(url, sizeof url, "file://%s", hle_preferences_dir());
 #endif
-    snprintf(g_exported, sizeof g_exported, "%s", SDL_OpenURL(url)
+    return getenv("RR_WINDOW_HIDDEN") || SDL_OpenURL(url); /* a hidden test run opens nothing */
+}
+
+/* Adds the end of a log file to the export. Returns 0 if there is nothing to read. */
+static int add_log(FILE *out, const char *title, const char *path)
+{
+    enum { MOST = 8 * 1024 * 1024 };
+    char part[4096];
+    size_t n;
+    FILE *in = fopen(path, "rb");
+    if (!in) {
+        return 0;
+    }
+    fprintf(out, "===== %s =====\n", title);
+    os_file_seek64(in, 0, SEEK_END);
+    os_file_seek64(in, os_file_tell64(in) > MOST ? os_file_tell64(in) - MOST : 0, SEEK_SET);
+    while ((n = fread(part, 1, sizeof part, in)) > 0) {
+        fwrite(part, 1, n, out);
+    }
+    fputc('\n', out);
+    fclose(in);
+    return 1;
+}
+#endif
+
+static void export_saves(void)
+{
+#ifdef __ANDROID__
+    rr_android_export_saves(g_exported, sizeof g_exported);
+#else
+    snprintf(g_exported, sizeof g_exported, "%s", open_save_folder()
              ? "The folder with your saved games is open" : "The folder could not be opened");
 #endif
 }
@@ -525,7 +535,29 @@ static void export_log(void)
 #ifdef __ANDROID__
     rr_android_export_log(g_exported, sizeof g_exported);
 #else
-    snprintf(g_exported, sizeof g_exported, "Only on Android"); /* the row is not shown elsewhere */
+    /* The log is the file the launcher or play.ps1 sends the messages to; they keep the run before as well. */
+    char log[1100], before[1120], to[1100];
+    FILE *out;
+    int ok;
+    if (!os_log_path(log, sizeof log)) {
+        snprintf(g_exported, sizeof g_exported, "No log: start the game with its launcher or play.ps1");
+        return;
+    }
+    snprintf(before, sizeof before, "%s.previous", log);
+    snprintf(to, sizeof to, "%s/road-rash-log.txt", hle_preferences_dir());
+    out = fopen(to, "wb");
+    ok = out && add_log(out, "this run", log);
+    if (out) {
+        add_log(out, "the run before", before);
+        ok = !ferror(out) && ok;
+        ok = fclose(out) == 0 && ok;
+    }
+    if (!ok) {
+        snprintf(g_exported, sizeof g_exported, "The log could not be saved");
+    } else {
+        snprintf(g_exported, sizeof g_exported, "%s", open_save_folder()
+                 ? "Saved as road-rash-log.txt in the open folder" : "Saved as road-rash-log.txt with your saved games");
+    }
 #endif
 }
 
@@ -685,7 +717,7 @@ int rr_options_pointer(RrTouchKind kind, uint64_t id, float x, float y)
             save();
         } else if (!g_open) {
             g_open = 1;
-            open_page(tab_shown(g_tab) ? g_tab : PAGE_VIDEO);
+            open_page(g_tab);
         } else if (panel_hit(px, py) == g_held_hit) {
             if (g_held_hit >= 0 && g_rows[g_held_hit].kind == KIND_PAGE) {
                 open_page(g_rows[g_held_hit].value);
@@ -977,9 +1009,7 @@ static void draw_panel(SDL_Renderer *r, SDL_Texture *picture, float scale)
     rr_style_backdrop(r, g_w, g_h);
     rr_style_text(r, RR_FACE_TITLE, "Options", p.x + 5.0f * u, p.y + 7.5f * u, 12.0f * u, rr_orange);
     for (i = 0; i < TABS; i++) {
-        if (tab_shown(i)) {
-            draw_tab(r, i);
-        }
+        draw_tab(r, i);
     }
     for (i = 0; i < RR_OPT_COUNT; i++) {
         if (row_shown(i, g_page)) {

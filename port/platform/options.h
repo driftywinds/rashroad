@@ -13,7 +13,7 @@ typedef enum {
     RR_OPT_FILTER, /* an RrFilter, see screenfilter.h */
     RR_OPT_TOUCH,  /* opens the page for the touch controls; only on a touch device */
     RR_OPT_EXPORT, /* Android: copies the saves to Download/Road Rash; PC: opens their folder */
-    RR_OPT_LOG,    /* Android only: copies the log there too */
+    RR_OPT_LOG,    /* Android: copies the log there too; PC: to the save folder */
     RR_OPT_MASTER,
     RR_OPT_MUSIC,
     RR_OPT_SOUNDS,
@@ -22,8 +22,8 @@ typedef enum {
 
 int rr_options_get(RrOption option);
 /* w, h: window size in pixels; left, right: unusable borders (camera cut-outs);
- * alpha: how visible the button is, 0 = hidden and not clickable; touch: the device is played by touch. */
-void rr_options_layout(int w, int h, int left, int right, float alpha, int touch);
+ * alpha: how visible the button is, 0 = hidden and not clickable. */
+void rr_options_layout(int w, int h, int left, int right, float alpha);
 /* A line at the top of the screen for ms milliseconds, or until the next call when ms is 0. "" takes it away. */
 void rr_options_banner(const char *text, int ms);
 /* picture: the game's picture, for the preview of the screen filter; scale: its size on the screen. */

@@ -289,4 +289,11 @@ int os_file_truncate(FILE *f, int64_t size)
     fflush(f);
     return ftruncate(fileno(f), (off_t)size) == 0;
 }
+
+int os_log_path(char *out, size_t cap)
+{
+    (void)out;
+    (void)cap;
+    return 0;
+}
 #endif
