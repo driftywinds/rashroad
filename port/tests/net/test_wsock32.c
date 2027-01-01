@@ -183,6 +183,20 @@ int main(void)
     VT_CHECK(geterr(c) == 10093u);
     VT_CHECK(vt_call1(c, FN_GHBN, 0) == 0);
     VT_CHECK(geterr(c) == 10093u);
+    /* Before WSAStartup an empty name is the local host, as Winsock takes it: the game's own-address routine
+     * (0x456B50) calls gethostbyname with its still empty name and reads the result without a NULL check
+     * (crash at 0x456BA7, guest-addr 0xc); it gets loopback, then socket() fails with WSANOTINITIALISED. */
+    vt_zero(STR, 4);
+    he = vt_call1(c, FN_GHBN, STR);
+    VT_CHECK(he != 0);
+    if (he) {
+        uint32_t a = rd32(rd32(he + 12)); /* h_addr_list[0] */
+        VT_CHECK(g_mem[a] == 127 && g_mem[a + 1] == 0 && g_mem[a + 2] == 0 && g_mem[a + 3] == 1);
+        VT_CHECK(geterr(c) == 0);
+    }
+    vt_puts(STR, "no-such-host.invalid");
+    VT_CHECK(vt_call1(c, FN_GHBN, STR) == 0);
+    VT_CHECK(geterr(c) == 10093u);
     VT_CHECK(vt_call1(c, FN_HTONS, 6995) == 0x531bu);
     VT_CHECK(vt_call1(c, FN_NTOHS, 0x531bu) == 6995u);
     VT_CHECK(vt_call1(c, FN_HTONL, 0x01020304u) == 0x04030201u);

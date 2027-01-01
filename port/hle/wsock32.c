@@ -1104,9 +1104,9 @@ void hle_wsock32_gethostbyname(Cpu *c)
         }
         name[sizeof name - 1] = 0;
     }
-    if (!name[0]) {
+    if (!name[0] && ready) {
         hle_ret(c, 0, 1);
-        wsa_set(ready ? WSAHOST_NOT_FOUND : WSANOTINITIALISED);
+        wsa_set(WSAHOST_NOT_FOUND);
         return;
     }
     if (!ready) {
@@ -1116,8 +1116,8 @@ void hle_wsock32_gethostbyname(Cpu *c)
          * 0x456BA7 (observed crash: guest-addr 0xc). Returning NULL here crashed the host. Give the
          * local name a safe loopback hostent so the routine proceeds to socket(), which still fails
          * with WSANOTINITIALISED; that error the game handles and it returns to the menu. Other
-         * names still fail as Winsock does before WSAStartup. */
-        if (strcmp(name, "localhost") == 0 || strcmp(name, g_host_name) == 0 ||
+         * names still fail as Winsock does before WSAStartup. An empty name is the local host too, as Winsock takes it. */
+        if (!name[0] || strcmp(name, "localhost") == 0 || strcmp(name, g_host_name) == 0 ||
             strcmp(name, g_player_name) == 0) {
             uint32_t he;
             be[0] = swap32(0x7f000001u);

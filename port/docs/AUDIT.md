@@ -181,12 +181,13 @@ The look and feel to protect while fixing the above:
 | 3 | Fixed | F10 opens the options; keyboard and pad work them. No pad button opens them: all are the game's. |
 | 4 | Fixed | The settings file is replaced only by a complete one. Saves are flushed to the disk. |
 | 5 | Fixed | The SHA-256 of the exe is checked on PC and at the Android import. `RR_ANY_EXE=1` skips it. Only one exe was available: other languages of the Steam edition would have to be added. |
-| 6, 7 | Written, not run | The rule for the dialogs is tested on a PC; the app has not been built or run on a phone. |
-| 8, 18 | Fixed | Tests in `relay/`. The server needs a new image to have it. |
-| 9 | Written, not run | The workflows have not run on GitHub since. |
+| 6, 7 | Written, not run on a phone | The rule for the dialogs is tested on a PC and on GitHub, and the app compiles there. No phone has run it. |
+| 8, 18 | Fixed | Tests in `relay/`. The published image has it; the server has to be updated to it. |
+| 9 | Partly run | The tests and relay workflows pass on GitHub. The Android release workflow has not run since. |
 | 10-16, 20 | Fixed | 11: packet contents only with `RR_LOG_NET=1`. 20: the script is deleted. |
-| 17 | Written, not run | The Linux tests on GitHub compile and run it. |
-| 19 | Open | Of 533 sites 302 are padding. No path from the game was found to the rest; for the x87 maths that is not proof. |
+| 17 | Fixed | Compiled and run by the Linux tests on GitHub, and compiled for Android. |
+| 19 | Accepted | Of 533 sites 302 are padding. No path from the game was found to the rest; for the x87 maths that is not proof. A site that is reached ends the game with its address in the log. |
+| New | Fixed | Back, or closing the window, in the first multiplayer dialog crashed the game: before WSAStartup `gethostbyname("")` gave nothing and the game reads the result unchecked (0x456ba7). It now gives the local host. |
 
 ## What was tested
 
