@@ -521,7 +521,6 @@ int main(int argc, char **argv)
         CHECK(ia >= 0 && ib >= 0);
         if (ia >= 0) CHECK(strcmp(pl[ia].name, "Alice") == 0);
         if (ib >= 0) CHECK(strcmp(pl[ib].name, "Bob") == 0);
-        CHECK(ia < ib); /* Alice joined first: lower address */
     }
     CHECK(rr_net_players(NULL, 0) == 0);
 

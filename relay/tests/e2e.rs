@@ -407,7 +407,8 @@ fn healthcheck_reaches_a_relay_bound_to_its_address() {
 #[test]
 fn healthcheck_reaches_an_ipv6_relay_bound_to_its_address() {
     let exe = env!("CARGO_BIN_EXE_roadrash-relay");
-    let socket = std::net::UdpSocket::bind(("[::1]", 0)).expect("IPv6 loopback available");
+    let socket = std::net::UdpSocket::bind((std::net::Ipv6Addr::LOCALHOST, 0))
+        .expect("IPv6 loopback available");
     let port = socket.local_addr().expect("addr").port();
     drop(socket);
     let bind = format!("[::1]:{port}");

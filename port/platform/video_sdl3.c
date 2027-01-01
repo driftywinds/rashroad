@@ -733,10 +733,12 @@ static int v_side_margin;
 static Uint64 v_mouse_ms;       /* when the real mouse was used last; 0 = never */
 static float v_button_alpha;    /* as last drawn */
 static int v_swallow_synthetic; /* the mouse copy of a touch that was for the options */
+#ifndef __ANDROID__ /* the window's shape and full screen are a PC's: a phone's window is the whole screen */
 static int v_wide = -1;         /* the widescreen setting the window was last shaped for */
 static int v_full = -1;         /* the full screen setting the window was last switched for */
 static int v_full_wanted = -1;  /* the setting as the window was created or last followed: only a change is acted on */
 static int v_shaped;            /* shape_window has run once */
+#endif
 
 /* On a PC the button shows only while the mouse is in use. Clips are left alone. */
 static float options_alpha(void)
@@ -1113,12 +1115,16 @@ static void key_handle(int vk, int down, int repeat, int alt, int scancode)
     if (repeat && v_hook_keys[vk & 0xff]) {
         return; /* a held key the options took (Done, Esc, Alt+Enter): its repeats are not the game's either */
     }
+#ifndef __ANDROID__ /* Alt+Enter is the PC's full screen: a phone's window is the whole screen */
     if ((vk == 0x0d || vk == 0x0a) && !repeat && alt) {
         v_hook_keys[vk & 0xff] = 1; /* Alt+Enter: the window, never the game */
         v_keys[vk & 0xff] = 0u;
         fullscreen_toggle();
         return;
     }
+#else
+    (void)alt;
+#endif
     ev.type = RR_VEVT_KEYDOWN;
     ev.key = vk;
     ev.scancode = scancode;
