@@ -1,4 +1,4 @@
-# Status (2027-01-01, v1.3.6)
+# Status (2027-01-01, v1.3.7)
 
 "Checked" means seen in a scripted run or a test on Windows x64. Older notes in `docs/hle/` describe
 earlier states; where they disagree, this file is current.
@@ -35,6 +35,9 @@ earlier states; where they disagree, this file is current.
 - Closing the window during a race: the game ends within 5 s; in a network race it also tells the relay.
 - Quick double clicks in the intro. Two of them used to queue two WM_QUIT, and the second one crashed the game.
 
+- Text position and size: the startup screen and the credits against screenshots of the original game; the other
+  fonts against Windows itself (`tests/video/test_text_layout.c`). See Text.
+
 ## Not checked
 - A rare freeze during a race, seen once on Windows (picture stopped after 92 s, no crash). Probable cause, now
   fixed: the clock in `platform/os_win32.c` and `thread.c` overflowed and jumped back to zero every 1845 s of
@@ -49,6 +52,7 @@ earlier states; where they disagree, this file is current.
 - On a phone: the on-screen keyboard, the system file chooser for Load Game and `SaveProvider`, the touch layout
   editor, the options panel, and the "game only / with video clips" choice at the first import.
 - Clips on a phone, including "Add the video clips?" for game files imported earlier; skipping with a gamepad.
+- The text with the bundled Liberation fonts on a phone (on a PC the startup screen was seen with them).
 - Buying a bike.
 - Multiplayer: two PCs on a real LAN, more than two players, a race to the finish and the
   results after it. On Android: the private game and code pages, and the Paste button.
@@ -94,6 +98,15 @@ MIDI plus the DirectSound buffer the game's music player (0x411d80, opens only `
 The page for the touch controls (`PAGE_TOUCH` there, places and sizes in `platform/touch.c`) shows the controls
 themselves: drag one to move it, tap it to size only that one. Places are stored in window heights from the nearer
 side (`touch_<name>=<side> <x> <y> <scale>`), so they fit another screen; only changed buttons are written.
+
+## Text
+`hle/gdi32.c` draws the game's text with the letter widths, heights and kerning that Windows uses. They are in
+`hle/gdi_metrics.c`, written on Windows by `tools/gdi_metrics.py`; run it again if a font or size is added.
+Arial and Courier New come from the Windows font folder on a PC; elsewhere Liberation Sans and Mono, with the
+same widths, stand in. The startup screen asks for Arial Narrow; Windows without that font shows Arial Bold,
+and so does the port. Tab stops and margins of `DrawTextExA` place the columns of the credits.
+Differences left: letters are smoothed in grey, without the coloured edges of ClearType; the 10-pixel font
+can be up to 2% off in width.
 
 ## Widescreen (experimental)
 `hle/wide.c`. The race renderer projects and culls with one variable, the view width 0x591c0c (320 = 4:3; half of it is

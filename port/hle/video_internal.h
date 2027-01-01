@@ -101,7 +101,7 @@ void gdi_end_paint_dc(void);
 
 /* DrawText helpers shared with user32 (DrawTextA/DrawTextExA live in USER32). */
 int32_t gdi_draw_text_ex(uint32_t hdc, const char *text, int32_t count, int32_t *rect,
-                        uint32_t flags, uint32_t extra_flags);
+                        uint32_t flags, const int32_t *params);
 int gdi_text_extent(uint32_t hdc, const char *text, int count, int32_t *size);
 int gdi_fill_rect(uint32_t hdc, const int32_t *rect, uint32_t hbrush);
 int gdi_alpha_blend(uint32_t hdc_dst, int32_t xd, int32_t yd, int32_t wd, int32_t hd, uint32_t hdc_src, int32_t xs, int32_t ys, int32_t ws, int32_t hs, uint32_t blend);

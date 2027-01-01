@@ -113,6 +113,6 @@ holds the last two runs, and your player name and server address if you played o
 ## Third-party components
 Their licences are kept with them or in their source files:
 [SDL3](https://libsdl.org) (zlib), stb_truetype, stb_image and stb_vorbis (public domain or MIT), TinySoundFont (MIT),
-the FluidR3Mono sound bank (MIT) and Roboto Condensed (Apache 2.0).
+the FluidR3Mono sound bank (MIT), Roboto Condensed (Apache 2.0) and the Liberation fonts (SIL OFL 1.1).
 
 Road Rash, its name and its content belong to their owners.

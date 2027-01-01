@@ -14,7 +14,7 @@ $sources.Add((Join-Path $dir 'support.c'))
 foreach ($f in 'mem.c', 'dispatch.c') { $sources.Add((Join-Path $port "runtime\$f")) }
 $sources.Add((Join-Path $port 'hle\com.c'))
 $sources.Add((Join-Path $port 'platform\video_sdl3.c'))
-foreach ($f in 'ddraw.c', 'wide.c', 'gdi32.c', 'gdi_font.c', 'gdi_font_blob.c', 'user32.c', 'modal.c', 'msimg32.c', 'comctl32.c') {
+foreach ($f in 'ddraw.c', 'wide.c', 'gdi32.c', 'gdi_font.c', 'gdi_font_blob.c', 'gdi_font_sans.c', 'gdi_metrics.c', 'user32.c', 'modal.c', 'msimg32.c', 'comctl32.c') {
     $p = Join-Path $port "hle\$f"
     if (Test-Path $p) { $sources.Add($p) }
 }

@@ -2,7 +2,7 @@
  *
  * All 24 imported GDI functions are implemented here. Pixels are read and written only in
  * guest address space (g_mem + guest address); the host-side tables below never store a
- * host pointer in guest memory. Text uses the bundled Roboto Condensed Bold face
+ * host pointer in guest memory. Text uses the game's faces, and Arial or Liberation Sans
  * (Apache-2.0, see port/third_party/fonts) through stb_truetype.
  */
 #include "hle.h"
@@ -14,8 +14,10 @@
 #include <math.h>
 #include "../third_party/stb/stb_truetype.h"
 
-extern const unsigned char gdi_font_roboto_condensed_bold[];
-extern const size_t gdi_font_roboto_condensed_bold_size;
+#include "gdi_metrics.h"
+extern const unsigned char gdi_font_sans[];
+extern const unsigned char gdi_font_sans_bold[];
+extern const unsigned char gdi_font_mono_bold[];
 
 #define GDIC_MAX 32
 #define GDIB_MAX 64
@@ -136,8 +138,6 @@ static int g_scr_h;
 static uint32_t g_scr_bits;
 static int g_screen_dirty;
 static uint32_t g_scr_gen_counter = 0x100;
-static stbtt_fontinfo g_ttf;
-static int g_ttf_ok;
 static int g_face_logged;
 
 static void gdi_init(void);
@@ -470,12 +470,6 @@ static void gdi_init(void)
     g_dc[0].bk_color = 0x00ffffffu;
     g_dc[0].stretch_mode = 1;
     g_dc[0].rop2 = 13;
-    g_ttf_ok = stbtt_InitFont(&g_ttf, gdi_font_roboto_condensed_bold,
-                              stbtt_GetFontOffsetForIndex(gdi_font_roboto_condensed_bold, 0)) != 0;
-    if (!g_ttf_ok) {
-        hle_abort("gdi: bundled font failed to initialise (%zu bytes)",
-                  gdi_font_roboto_condensed_bold_size);
-    }
 }
 
 uint32_t gdi_screen_dc(void)
@@ -1564,54 +1558,114 @@ static const stbtt_fontinfo *face_find(const char *name)
     return NULL;
 }
 
+/* The faces that come with Windows, not with the game. */
+enum { SYS_SANS, SYS_SANS_BOLD, SYS_MONO, SYS_MONO_BOLD, SYS_FACES };
+
+static const stbtt_fontinfo *system_face(int which)
+{
+    static const unsigned char *const bundled[SYS_FACES] = {
+        gdi_font_sans, gdi_font_sans_bold, gdi_font_mono_bold, gdi_font_mono_bold
+    };
+    static stbtt_fontinfo info[SYS_FACES];
+    static int ready[SYS_FACES];
+    if (ready[which]) {
+        return &info[which];
+    }
+#ifdef _WIN32
+    {
+        /* The very letters the original game shows on this PC. */
+        static const char *const files[SYS_FACES] = { "arial.ttf", "arialbd.ttf", "cour.ttf", "courbd.ttf" };
+        const char *windir = getenv("WINDIR");
+        char path[512];
+        FILE *fp;
+        snprintf(path, sizeof(path), "%s\\Fonts\\%s", windir ? windir : "C:\\Windows", files[which]);
+        fp = fopen(path, "rb");
+        if (fp) {
+            long n;
+            unsigned char *data;
+            fseek(fp, 0, SEEK_END);
+            n = ftell(fp);
+            fseek(fp, 0, SEEK_SET);
+            data = n > 0 ? (unsigned char *)malloc((size_t)n) : NULL;
+            ready[which] = data && fread(data, 1, (size_t)n, fp) == (size_t)n &&
+                           stbtt_InitFont(&info[which], data, stbtt_GetFontOffsetForIndex(data, 0));
+            fclose(fp);
+            if (ready[which]) {
+                return &info[which];
+            }
+            free(data);
+        }
+    }
+#endif
+    if (!stbtt_InitFont(&info[which], bundled[which], stbtt_GetFontOffsetForIndex(bundled[which], 0))) {
+        hle_abort("gdi: bundled font %d failed to initialise", which);
+    }
+    ready[which] = 1;
+    return &info[which];
+}
+
 typedef struct FontSetup {
     const stbtt_fontinfo *ttf;
+    const GdiMetrics *m; /* exact Windows measurements, or NULL for a size the game does not use */
+    const int16_t *kern; /* set by DrawText: TextOut and GetTextExtentPoint32 use none */
     int symbols; /* Wingdings: only its arrows are drawn, see arrow_bitmap */
     float scale;
     int ascent;
-    int descent;
-    int line_gap;
+    int descent; /* negative */
+    int leading;
     int line_height;
+    int average; /* unit of tab stops */
     int px;
 } FontSetup;
 
+/* Windows takes Arial for a face it does not have: Arial Narrow, MS Sans Serif and Small Fonts here,
+ * and Courier New for "New Courier". */
 static void font_setup(const GdiFont *f, FontSetup *fs)
 {
-    int height = f ? f->height : 16;
-    int px;
+    int height = f && f->height ? f->height : 16;
+    int bold = f && f->weight >= 600;
+    const char *face = f ? f->face : "";
     int a;
     int d;
     int g;
+    int i;
     memset(fs, 0, sizeof(*fs));
-    if (height < 0) {
-        px = -height;
-    } else {
-        px = (int)((float)height * 0.82f + 0.5f);
-    }
-    if (px < 1) {
-        px = 1;
-    }
     fs->ttf = f ? face_find(f->face) : NULL;
-    if (fs->ttf) {
-        /* GDI: a positive height is the cell height (ascent + descent), a negative one the em. */
-        px = height < 0 ? -height : (height ? height : 16);
-        fs->px = px;
-        fs->scale = height < 0 ? stbtt_ScaleForMappingEmToPixels(fs->ttf, (float)px)
-                               : stbtt_ScaleForPixelHeight(fs->ttf, (float)px);
-    } else {
-        fs->ttf = &g_ttf;
-        fs->px = px;
-        fs->scale = stbtt_ScaleForPixelHeight(&g_ttf, (float)px);
-        fs->symbols = f && name_eq(f->face, "Wingdings");
+    if (!fs->ttf) {
+        int mono = strstr(face, "Courier") != NULL;
+        fs->symbols = name_eq(face, "Wingdings");
+        fs->ttf = system_face(mono ? (bold ? SYS_MONO_BOLD : SYS_MONO) : bold ? SYS_SANS_BOLD : SYS_SANS);
+        face = fs->symbols ? "Wingdings" : mono ? (bold ? "Courier Bold" : "Courier") : bold ? "Arial Bold" : "Arial";
     }
+    for (i = 0; i < gdi_metrics_count; i++) {
+        if (gdi_metrics[i].height == height && name_eq(gdi_metrics[i].face, face)) {
+            fs->m = &gdi_metrics[i];
+            fs->px = fs->m->em;
+            fs->scale = stbtt_ScaleForMappingEmToPixels(fs->ttf, (float)fs->px);
+            fs->ascent = fs->m->ascent;
+            fs->descent = -fs->m->descent;
+            fs->leading = fs->m->leading;
+            fs->average = fs->m->average;
+            fs->line_height = fs->ascent - fs->descent;
+            return;
+        }
+    }
+    /* GDI: a positive height is the cell height (ascent + descent), a negative one the em. */
+    fs->px = height < 0 ? -height : height;
+    fs->scale = height < 0 ? stbtt_ScaleForMappingEmToPixels(fs->ttf, (float)fs->px)
+                           : stbtt_ScaleForPixelHeight(fs->ttf, (float)fs->px);
     stbtt_GetFontVMetrics(fs->ttf, &a, &d, &g);
     fs->ascent = (int)roundf((float)a * fs->scale);
     fs->descent = (int)roundf((float)d * fs->scale);
-    fs->line_gap = (int)roundf((float)g * fs->scale);
+    fs->leading = g > 0 ? (int)roundf((float)g * fs->scale) : 0;
     fs->line_height = fs->ascent - fs->descent;
-    if (fs->line_gap > 0) {
-        fs->line_height += fs->line_gap;
+    for (i = 'a'; i <= 'z'; i++) {
+        int adv = 0;
+        int lsb = 0;
+        stbtt_GetCodepointHMetrics(fs->ttf, i, &adv, &lsb);
+        fs->average += (int)roundf((float)adv * fs->scale);
     }
+    fs->average = (fs->average + 13) / 26;
 }
 
 static GdiFont g_default_font = { 0, 1, 0, 16, 0, 0, 0, 400, 0, 0, 0, 0, 0, 0, 0, 0, "Arial" };
@@ -1686,28 +1740,49 @@ static int arrow_size(const FontSetup *fs)
     return fs->px * 8 / 10 + 1;
 }
 
+/* How far character c moves the pen. Windows uses no kerning here. */
+static int char_width(const FontSetup *fs, unsigned char c, int arrow, int gi)
+{
+    int adv = 0;
+    int lsb = 0;
+    if (c < 32) {
+        return 0; /* control characters take no room and show nothing */
+    }
+    if (fs->m && c >= 32) {
+        return fs->m->width[c - 32];
+    }
+    if (arrow) {
+        return arrow_size(fs) + 1;
+    }
+    stbtt_GetGlyphHMetrics(fs->ttf, gi, &adv, &lsb);
+    return (int)roundf((float)adv * fs->scale);
+}
+
+static int pair_kern(const FontSetup *fs, unsigned char a, unsigned char b)
+{
+    const int16_t *k = fs->kern;
+    for (; k && *k; k += 3) {
+        if (k[0] == a && k[1] == b) {
+            return k[2];
+        }
+    }
+    return 0;
+}
+
 static int text_width(const GdiFont *f, const FontSetup *fs, const char *s, int n)
 {
     const unsigned char *p = (const unsigned char *)s;
-    (void)f;
     const unsigned char *end = p + (n < 0 ? (int)strlen(s) : n);
     int width = 0;
-    int prev = 0;
+    (void)f;
     while (p < end) {
-        int arrow = fs->symbols && *p >= 0xE7 && *p <= 0xEA ? *p : 0;
-        uint32_t cp = glyph_cp(&p);
-        int gi = stbtt_FindGlyphIndex(fs->ttf, (int)cp);
-        int adv = 0;
-        int lsb = 0;
+        unsigned char c = *p;
+        int arrow = fs->symbols && c >= 0xE7 && c <= 0xEA ? c : 0;
+        int gi = stbtt_FindGlyphIndex(fs->ttf, (int)glyph_cp(&p));
         if (!gi) {
             gi = stbtt_FindGlyphIndex(fs->ttf, '?');
         }
-        if (prev) {
-            width += (int)roundf((float)stbtt_GetCodepointKernAdvance(fs->ttf, prev, (int)cp) * fs->scale);
-        }
-        stbtt_GetGlyphHMetrics(fs->ttf, gi, &adv, &lsb);
-        width += arrow ? arrow_size(fs) + 1 : (int)roundf((float)adv * fs->scale);
-        prev = (int)cp;
+        width += char_width(fs, c, arrow, gi) + (p < end ? pair_kern(fs, c, *p) : 0);
     }
     return width;
 }
@@ -1721,7 +1796,6 @@ static int draw_text_run(GdiDC *d, GdiTarget *t, const GdiFont *f, const FontSet
     const unsigned char *end = p + (n < 0 ? (int)strlen(s) : n);
     int penx = x;
     int baseline = top + fs->ascent;
-    int prev = 0;
     int clip_l;
     int clip_t;
     int clip_r;
@@ -1744,11 +1818,10 @@ static int draw_text_run(GdiDC *d, GdiTarget *t, const GdiFont *f, const FontSet
         }
     }
     while (p < end) {
-        int arrow = fs->symbols && *p >= 0xE7 && *p <= 0xEA ? *p : 0;
-        uint32_t cp = glyph_cp(&p);
-        int gi = stbtt_FindGlyphIndex(fs->ttf, (int)cp);
-        int adv = 0;
-        int lsb = 0;
+        unsigned char c = *p;
+        int arrow = fs->symbols && c >= 0xE7 && c <= 0xEA ? c : 0;
+        int gi = stbtt_FindGlyphIndex(fs->ttf, (int)glyph_cp(&p));
+        int adv;
         int gw;
         int gh;
         int gx;
@@ -1759,10 +1832,7 @@ static int draw_text_run(GdiDC *d, GdiTarget *t, const GdiFont *f, const FontSet
         if (!gi) {
             gi = stbtt_FindGlyphIndex(fs->ttf, '?');
         }
-        if (prev) {
-            penx += (int)roundf((float)stbtt_GetCodepointKernAdvance(fs->ttf, prev, (int)cp) * fs->scale);
-        }
-        stbtt_GetGlyphHMetrics(fs->ttf, gi, &adv, &lsb);
+        adv = char_width(fs, c, arrow, gi) + (p < end ? pair_kern(fs, c, *p) : 0);
         if (arrow) {
             gw = gh = arrow_size(fs);
             gx = 0;
@@ -1771,7 +1841,7 @@ static int draw_text_run(GdiDC *d, GdiTarget *t, const GdiFont *f, const FontSet
         } else {
             bitmap = stbtt_GetGlyphBitmap(fs->ttf, 0, fs->scale, gi, &gw, &gh, &gx, &gy);
         }
-        if (bitmap && gw > 0 && gh > 0) {
+        if (bitmap && gw > 0 && gh > 0 && c >= 32) {
             for (j = 0; j < gh; j++) {
                 int32_t py = baseline + gy + j;
                 if (py < clip_t || py >= clip_b) {
@@ -1806,15 +1876,14 @@ static int draw_text_run(GdiDC *d, GdiTarget *t, const GdiFont *f, const FontSet
             int32_t yy;
             int32_t xx;
             for (yy = ly; yy < ly + (fs->px >= 24 ? 2 : 1); yy++) {
-                for (xx = penx; xx < penx + (int)roundf((float)adv * fs->scale); xx++) {
+                for (xx = penx; xx < penx + adv; xx++) {
                     if (xx >= clip_l && xx < clip_r && yy >= clip_t && yy < clip_b) {
                         target_put_rgb(t, xx, yy, fg);
                     }
                 }
             }
         }
-        penx += arrow ? arrow_size(fs) + 1 : (int)roundf((float)adv * fs->scale);
-        prev = (int)cp;
+        penx += adv;
     }
     return penx - x;
 }
@@ -1831,13 +1900,6 @@ static int text_clean_prefix(const char *in, int count, uint32_t flags, char *ou
     while (i < count && in[i] && o + 1 < cap) {
         char c = in[i];
         if (c == '\r') {
-            i++;
-            continue;
-        }
-        if (c == '\t' && (flags & 0x40u)) {
-            do {
-                out[o++] = ' ';
-            } while (o % 8 != 0 && o + 1 < cap);
             i++;
             continue;
         }
@@ -1860,8 +1922,34 @@ static int text_clean_prefix(const char *in, int count, uint32_t flags, char *ou
     return o;
 }
 
+/* Width of a line, and drawing it when t is given. tab = pixels between tab stops counted from the line's start,
+ * 0 = tabs are ordinary characters. */
+static int text_line(GdiDC *d, GdiTarget *t, const GdiFont *f, const FontSetup *fs, int x, int y,
+                     const char *s, int n, int tab, int opaque)
+{
+    int w = 0;
+    int i = 0;
+    while (i < n) {
+        int k = i;
+        while (k < n && !(tab && s[k] == '\t')) {
+            k++;
+        }
+        if (t) {
+            draw_text_run(d, t, f, fs, x + w, y, s + i, k - i, d->text_color, d->bk_color, opaque);
+        }
+        w += text_width(f, fs, s + i, k - i);
+        if (k < n) {
+            w = (w / tab + 1) * tab;
+            k++;
+        }
+        i = k;
+    }
+    return w;
+}
+
+/* params: DRAWTEXTPARAMS tab length (characters), left and right margin (pixels), or NULL. */
 int32_t gdi_draw_text_ex(uint32_t hdc, const char *text, int32_t count, int32_t *rect,
-                         uint32_t flags, uint32_t extra_flags)
+                         uint32_t flags, const int32_t *params)
 {
     GdiDC *d = dc_from(hdc);
     GdiTarget t;
@@ -1890,8 +1978,9 @@ int32_t gdi_draw_text_ex(uint32_t hdc, const char *text, int32_t count, int32_t 
     int y;
     int result;
     int wlimit;
+    int tab = 0;
+    int margins = 0;
     gdi_init();
-    (void)extra_flags;
     if (!d || !text || !rect) {
         return 0;
     }
@@ -1912,6 +2001,15 @@ int32_t gdi_draw_text_ex(uint32_t hdc, const char *text, int32_t count, int32_t 
     tp = rect[1];
     r = rect[2];
     b = rect[3];
+    if (params) {
+        l += params[1];
+        r -= params[2];
+        margins = params[1] + params[2];
+    }
+    if (flags & 0x40u) { /* DT_EXPANDTABS; DT_TABSTOP: the caller says how wide */
+        tab = (params && (flags & 0x80u) && params[0] > 0 ? params[0] : 8) * (fs.average > 0 ? fs.average : 1);
+    }
+    fs.kern = fs.m ? fs.m->kern : NULL;
     wlimit = (int)(r - l);
     if (wlimit < 0) {
         wlimit = 0;
@@ -1931,10 +2029,7 @@ int32_t gdi_draw_text_ex(uint32_t hdc, const char *text, int32_t count, int32_t 
             is_break = 1;
         } else if (buf[i] == '\n' && !single) {
             is_break = 1;
-        } else if (buf[i] == '\n' && single) {
-            buf[i] = ' ';
-            is_break = 0;
-        } else if (((flags & 0x10u) && !single) && (buf[i] == ' ' || buf[i] == '\t')) {
+        } else if ((flags & 0x10u) && !single && (buf[i] == ' ' || buf[i] == '\t')) {
             /* DT_WORDBREAK: wrap at this space if the next word would not fit on the line. */
             int e = i + 1;
             while (e < n && buf[e] == ' ') {
@@ -1943,17 +2038,22 @@ int32_t gdi_draw_text_ex(uint32_t hdc, const char *text, int32_t count, int32_t 
             while (e < n && buf[e] != '\n' && buf[e] != ' ' && buf[e] != '\t') {
                 e++;
             }
-            is_break = i > start && text_width(f, &fs, buf + start, e - start) > wlimit;
+            is_break = i > start && text_line(d, NULL, f, &fs, 0, 0, buf + start, e - start, tab, 0) > wlimit;
         } else {
             is_break = 0;
         }
         if (is_break) {
             int len = i - start;
             int w;
-            while (len > 0 && (buf[start + len - 1] == ' ' || buf[start + len - 1] == '\t')) {
-                len--;
+            if (i < n && buf[i] == ' ') {
+                /* Windows wraps behind the last space and counts all of them; in centred and right-aligned
+                 * text all but one. */
+                while (i + 1 < n && buf[i + 1] == ' ') {
+                    i++;
+                }
+                len = i - start + ((flags & 3u) ? 0 : 1);
             }
-            w = text_width(f, &fs, buf + start, len);
+            w = text_line(d, NULL, f, &fs, 0, 0, buf + start, len, tab, 0);
             if (w > maxw) {
                 maxw = w;
             }
@@ -1966,7 +2066,7 @@ int32_t gdi_draw_text_ex(uint32_t hdc, const char *text, int32_t count, int32_t 
     }
     total_h = nlines * fs.line_height;
     if (flags & 0x400u) { /* DT_CALCRECT */
-        rect[2] = l + maxw;
+        rect[2] = rect[0] + maxw + margins;
         rect[3] = tp + total_h;
         result = total_h;
         free(lines);
@@ -1980,9 +2080,9 @@ int32_t gdi_draw_text_ex(uint32_t hdc, const char *text, int32_t count, int32_t 
     save_cr = d->clip_r;
     save_cb = d->clip_b;
     if (!(flags & 0x100u)) {
-        int32_t cl = l;
+        int32_t cl = rect[0];
         int32_t ct = tp;
-        int32_t cr = r;
+        int32_t cr = rect[2];
         int32_t cb = b;
         if (d->clip_on) {
             if (d->clip_l > cl) {
@@ -2011,11 +2111,9 @@ int32_t gdi_draw_text_ex(uint32_t hdc, const char *text, int32_t count, int32_t 
         y = (int)b - total_h;
     }
     for (i = 0; i < nlines; i++) {
-        int lw = text_width(f, &fs, buf + lines[i].off, lines[i].len);
+        int lw = text_line(d, NULL, f, &fs, 0, 0, buf + lines[i].off, lines[i].len, tab, 0);
         int x = (int)l;
         int opaque = d->bk_mode == 2 && has_target;
-        uint32_t fg = d->text_color;
-        uint32_t bg = d->bk_color;
         if ((flags & 0x1u) && !(flags & 0x20u || flags & 0x10u)) {
             x = (int)l + ((int)(r - l) - lw) / 2;
         } else if (flags & 0x1u) {
@@ -2024,7 +2122,7 @@ int32_t gdi_draw_text_ex(uint32_t hdc, const char *text, int32_t count, int32_t 
             x = (int)r - lw;
         }
         if (has_target) {
-            draw_text_run(d, &t, f, &fs, x, y, buf + lines[i].off, lines[i].len, fg, bg, opaque);
+            text_line(d, &t, f, &fs, x, y, buf + lines[i].off, lines[i].len, tab, opaque);
         }
         y += fs.line_height;
     }
@@ -2234,7 +2332,7 @@ void hle_gdi32_AddFontResourceA(Cpu *c)
     path[i] = 0;
     if (!g_face_logged) {
         g_face_logged = 1;
-        hle_log("gdi32: faces not supplied by the game are drawn with bundled Roboto Condensed Bold");
+        hle_log("gdi32: faces not supplied by the game are drawn with Arial or Liberation Sans");
     }
     if (face_add_file(path)) {
         hle_log("AddFontResourceA(\"%s\"): loaded", path);
@@ -2918,7 +3016,6 @@ void hle_gdi32_GetTextMetricsA(Cpu *c)
     GdiFont ftmp;
     const GdiFont *f;
     FontSetup fs;
-    int avg = 0;
     int maxw = 0;
     int cp;
     gdi_init();
@@ -2928,14 +3025,6 @@ void hle_gdi32_GetTextMetricsA(Cpu *c)
     }
     dc_font(d, &ftmp, &f);
     font_setup(f, &fs);
-    for (cp = 'a'; cp <= 'z'; cp++) {
-        int adv = 0;
-        int lsb = 0;
-        int gi = stbtt_FindGlyphIndex(fs.ttf, cp);
-        stbtt_GetGlyphHMetrics(fs.ttf, gi, &adv, &lsb);
-        avg += (int)roundf((float)adv * fs.scale);
-    }
-    avg = (avg + 13) / 26;
     for (cp = 32; cp < 127; cp++) {
         int adv = 0;
         int lsb = 0;
@@ -2946,13 +3035,16 @@ void hle_gdi32_GetTextMetricsA(Cpu *c)
             maxw = adv;
         }
     }
+    if (fs.m) {
+        maxw = fs.m->widest;
+    }
     memset(g_mem + tm, 0, 0x38u);
     wr32(tm + 0x00u, (uint32_t)(fs.ascent - fs.descent));
     wr32(tm + 0x04u, (uint32_t)fs.ascent);
     wr32(tm + 0x08u, (uint32_t)(-fs.descent));
-    wr32(tm + 0x0cu, 0u);
-    wr32(tm + 0x10u, (uint32_t)(fs.line_gap > 0 ? fs.line_gap : 0));
-    wr32(tm + 0x14u, (uint32_t)avg);
+    wr32(tm + 0x0cu, (uint32_t)(fs.m ? fs.line_height - fs.px : 0));
+    wr32(tm + 0x10u, (uint32_t)fs.leading);
+    wr32(tm + 0x14u, (uint32_t)fs.average);
     wr32(tm + 0x18u, (uint32_t)maxw);
     wr32(tm + 0x1cu, (uint32_t)f->weight);
     wr32(tm + 0x20u, 0u);

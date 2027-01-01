@@ -4331,7 +4331,7 @@ void hle_user32_DrawTextA(Cpu *c)
     rect[2] = (int32_t)rd32(rp + 8u);
     rect[3] = (int32_t)rd32(rp + 12u);
     text_log(c, "DrawTextA", hdc, rect, flags, buf, (uint32_t)count);
-    r = gdi_draw_text_ex(hdc, buf, count < 0 ? -1 : count, rect, flags, 0u);
+    r = gdi_draw_text_ex(hdc, buf, count < 0 ? -1 : count, rect, flags, NULL);
     wr32(rp, (uint32_t)rect[0]);
     wr32(rp + 4u, (uint32_t)rect[1]);
     wr32(rp + 8u, (uint32_t)rect[2]);
@@ -4349,6 +4349,8 @@ void hle_user32_DrawTextExA(Cpu *c)
     int32_t count = (int32_t)ARG(2);
     uint32_t rp = ARG(3);
     uint32_t flags = ARG(4);
+    uint32_t dtp = ARG(5);
+    int32_t params[3];
     char small[512];
     char *buf;
     int32_t rect[4];
@@ -4361,12 +4363,13 @@ void hle_user32_DrawTextExA(Cpu *c)
     rect[1] = (int32_t)rd32(rp + 4u);
     rect[2] = (int32_t)rd32(rp + 8u);
     rect[3] = (int32_t)rd32(rp + 12u);
-    {
-        int32_t extra[2] = { 0, 0 }; /* DRAWTEXTPARAMS.lpTabLength is ignored */
-        (void)extra;
+    if (dtp >= 0x10000u) { /* DRAWTEXTPARAMS */
+        params[0] = (int32_t)rd32(dtp + 4u);
+        params[1] = (int32_t)rd32(dtp + 8u);
+        params[2] = (int32_t)rd32(dtp + 12u);
     }
     text_log(c, "DrawTextExA", hdc, rect, flags, buf, (uint32_t)count);
-    r = gdi_draw_text_ex(hdc, buf, count < 0 ? -1 : count, rect, flags, 0u);
+    r = gdi_draw_text_ex(hdc, buf, count < 0 ? -1 : count, rect, flags, dtp >= 0x10000u ? params : NULL);
     wr32(rp, (uint32_t)rect[0]);
     wr32(rp + 4u, (uint32_t)rect[1]);
     wr32(rp + 8u, (uint32_t)rect[2]);
