@@ -1,0 +1,21 @@
+#include <windows.h>
+/* Icon and name of the PC game program. SDL gives its window the program's first icon. */
+1 ICON "../launcher/icon.ico"
+1 VERSIONINFO
+FILEFLAGSMASK 0
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "FileDescription", "Road Rash"
+      VALUE "ProductName", "Road Rash"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END

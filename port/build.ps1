@@ -37,13 +37,17 @@ $units += Get-ChildItem (Join-Path $PortRoot 'runtime') -Filter '*.c' | Where-Ob
 $units += @('mem.c','cpu.c','dispatch.c','guest.c','pe.c','main.c') | ForEach-Object { Join-Path $PortRoot "runtime\$_" }
 foreach ($d in @('hle','platform')) { $p = Join-Path $PortRoot $d; if (Test-Path $p) { $units += Get-ChildItem $p -Filter '*.c' -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName } } }
 $units = $units | Where-Object { Test-Path $_ } | Sort-Object -Unique
+# A changed header rebuilds everything that can include it: generated code uses runtime/ and its own headers only.
+function Get-NewestHeader([string[]]$dirs) { ($dirs | ForEach-Object { Join-Path $PortRoot $_ } | Where-Object { Test-Path $_ } | ForEach-Object { Get-ChildItem $_ -Filter '*.h' -Recurse } | Measure-Object LastWriteTime -Maximum).Maximum }
+$genHeaders = Get-NewestHeader 'runtime','generated'
+$ownHeaders = Get-NewestHeader 'runtime','hle','platform'
 $objs = @(); $toBuild = @()
 foreach ($u in $units) {
     $hash = [System.BitConverter]::ToString([System.Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($u.ToLowerInvariant()))).Substring(0,17).Replace('-','')
     $o = Join-Path $obj ((Split-Path $u -Leaf).Replace('.c','.o') + '-' + $hash + '.o')
-    $deps = @($u)
-    if ((Split-Path $u -Parent) -like '*\runtime') { $deps += (Get-ChildItem (Join-Path $PortRoot 'runtime') -Filter '*.h' | ForEach-Object { $_.FullName }) }
-    $newest = ($deps | ForEach-Object { (Get-Item $_).LastWriteTime } | Measure-Object -Maximum).Maximum
+    $newest = (Get-Item $u).LastWriteTime
+    $headers = if ((Split-Path $u -Parent) -eq $gen) { $genHeaders } else { $ownHeaders }
+    if ($headers -gt $newest) { $newest = $headers }
     if ((Test-Path $o) -and ((Get-Item $o).LastWriteTime -ge $newest)) { $objs += $o; continue }
     $toBuild += [pscustomobject]@{ U = $u; O = $o }
 }
@@ -70,6 +74,14 @@ $wo = Join-Path $obj 'weak_hle_stubs.o'
 if (-not (Test-Path $wo) -or ((Get-Item $wo).LastWriteTime -lt (Get-Item $weak).LastWriteTime)) { & $cc @($cfg + @('-c', $weak, '-o', $wo)); if ($LASTEXITCODE -ne 0) { throw 'weak stub compile failed' } }
 $objs += $wo
 $exe = Join-Path $obj 'rrsim.exe'
+# Icon and name of the program; SDL takes the window's icon from it.
+$rc = Join-Path $PortRoot 'tools\windows\game.rc'; $res = Join-Path $obj 'game.res.o'
+$resNewest = (Get-Item $rc, (Join-Path $PortRoot 'tools\launcher\icon.ico') | Measure-Object LastWriteTime -Maximum).Maximum
+if (-not (Test-Path $res) -or (Get-Item $res).LastWriteTime -lt $resNewest) {
+    Push-Location (Split-Path $rc)
+    try { & (Join-Path (Split-Path $cc) 'x86_64-w64-mingw32-windres.exe') $rc -o $res; if ($LASTEXITCODE -ne 0) { throw 'icon build failed' } } finally { Pop-Location }
+}
+$objs += $res
 $log = Join-Path $build 'link.log'
 # platform/net*.c and hle/wsock32.c use Winsock, BCryptGenRandom and GetAdaptersAddresses.
 $netLibs = @('-lws2_32','-lbcrypt','-liphlpapi')

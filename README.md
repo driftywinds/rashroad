@@ -31,10 +31,12 @@ Install updates over the old version: uninstalling can delete your saved games.
 
 ### Options
 Tap the small dash gauge; drag it to move it.
-- **Widescreen** (experimental): races show more of the roadside. Menus and clips keep their shape.
-- **Volume** for everything, music and game sounds.
-- **Touch controls**: move and resize every button.
-- **Export saves and log**: copies all saved games, or the log for a problem report, to `Download/Road Rash`
+- **Video**
+  - **Widescreen** (experimental): races show more of the roadside. Menus and clips keep their shape.
+  - **Screen filter**: Sharp, Scanlines, CRT or CRT curved, with a preview. Off by default.
+- **Audio**: volume for everything, music and game sounds.
+- **Controls** (touch screens): move and resize every button.
+- **Export**: on Android copies all saved games, or the log for a problem report, to `Download/Road Rash`
   (Android 10 or newer; older versions can share the log).
 
 ## Multiplayer
@@ -88,6 +90,8 @@ is tested and what is not.
 
 ### Windows
 Put this repository in the game folder, then in `port/`: `pwsh build.ps1`, `pwsh play.ps1`.
+Or make a launcher once with `pwsh tools/launcher/build.ps1`: **Road Rash Port.exe** in the game folder then builds
+what changed and starts the game each time you open it.
 The compiler (llvm-mingw), SDL3 development files and Python packages are not in git;
 see `port/third_party/SDL3-VERSIONS.md` and `port/build.ps1` for what is expected where.
 
@@ -103,7 +107,7 @@ each build installs over the one before.
 
 ## Reporting problems
 Say what you were doing, your device and its Android version. After a crash the app offers to share its log at the
-next start. For anything else use Options > Export saves and log > **Export log** and attach `road-rash-log.txt`. It
+next start. For anything else use Options > Export > **Export log** and attach `road-rash-log.txt`. It
 holds the last two runs, and your player name and server address if you played online. Do not attach game files.
 
 ## Third-party components

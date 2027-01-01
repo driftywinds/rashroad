@@ -9,6 +9,7 @@
 #include "debug_console.h"
 #include "touch.h"
 #include "options.h"
+#include "screenfilter.h"
 #include "style.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -808,7 +809,7 @@ static void overlay_draw(void)
     if (v_in_race && !v_touch_hidden && touch_enabled() && !rr_options_is_open()) {
         rr_touch_draw(v_renderer, -1);
     }
-    rr_options_draw(v_renderer);
+    rr_options_draw(v_renderer, v_texture, v_dst_h / (float)v_fh);
 }
 
 static void map_mouse_to_frame(double wx, double wy, int *ox, int *oy)
@@ -830,8 +831,17 @@ static void map_mouse_to_frame(double wx, double wy, int *ox, int *oy)
     }
     rx = wx * (double)v_out_w / (double)ww;
     ry = wy * (double)v_out_h / (double)wh;
-    fx = (rx - (double)v_dst_x) * (double)v_fw / ((double)v_dst_w > 0 ? (double)v_dst_w : 1);
-    fy = (ry - (double)v_dst_y) * (double)v_fh / ((double)v_dst_h > 0 ? (double)v_dst_h : 1);
+    fx = (rx - (double)v_dst_x) / ((double)v_dst_w > 0 ? (double)v_dst_w : 1);
+    fy = (ry - (double)v_dst_y) / ((double)v_dst_h > 0 ? (double)v_dst_h : 1);
+    if (fx > 0 && fx < 1 && fy > 0 && fy < 1) { /* what the player points at, also on a curved tube */
+        float px = (float)fx;
+        float py = (float)fy;
+        rr_filter_to_picture((RrFilter)rr_options_get(RR_OPT_FILTER), &px, &py);
+        fx = px;
+        fy = py;
+    }
+    fx *= (double)v_fw;
+    fy *= (double)v_fh;
     if (fx < 0) {
         fx = 0;
     }
@@ -906,6 +916,7 @@ static int make_renderer(void)
 static void drop_renderer(void)
 {
     rr_options_forget_renderer();
+    rr_filter_forget();
     if (v_texture) {
         SDL_DestroyTexture(v_texture);
         v_texture = NULL;
@@ -1245,7 +1256,9 @@ static void sdl_compute_destination(int ow, int oh)
     SDL_SetTextureScaleMode(v_texture, SDL_SCALEMODE_LINEAR);
 #else
     SDL_SetTextureScaleMode(v_texture, SDL_SCALEMODE_NEAREST);
-    if (rr_options_get(RR_OPT_WIDESCREEN)) { /* races fill the window, so nothing may change the size */
+    if (rr_options_get(RR_OPT_FILTER)) { /* made for any size */
+        SDL_SetTextureScaleMode(v_texture, SDL_SCALEMODE_LINEAR);
+    } else if (rr_options_get(RR_OPT_WIDESCREEN)) { /* races fill the window, so nothing may change the size */
         SDL_SetTextureScaleMode(v_texture, SDL_SCALEMODE_LINEAR);
     } else if (s >= 1.0f) {
         s = (float)(int)s; /* prefer whole-pixel upscaling when possible */
@@ -1319,7 +1332,9 @@ int rr_video_refresh(void)
     dst.h = v_dst_h;
     dst.x = v_dst_x - (dst.w - v_dst_w) * 0.5f;
     dst.y = v_dst_y;
-    SDL_RenderTexture(v_renderer, v_texture, &src, &dst);
+    if (!rr_filter_draw(v_renderer, RR_FILTER_MAIN, (RrFilter)rr_options_get(RR_OPT_FILTER), v_texture, src, dst)) {
+        SDL_RenderTexture(v_renderer, v_texture, &src, &dst);
+    }
     overlay_draw();
     render_shot();
     SDL_RenderPresent(v_renderer);

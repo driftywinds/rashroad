@@ -9,10 +9,13 @@
 #include "../hle/api.h"
 #include "../hle/audio_mix.h"
 #include "style.h"
+#include "screenfilter.h"
 
-typedef enum { KIND_TOGGLE, KIND_PAGE, KIND_SLIDER, KIND_EXPORT } Kind;
-enum { PAGE_MAIN, PAGE_VOLUME, PAGE_TOUCH, PAGE_FILES };
-/* On a phone the player cannot get at the app's files, so there is a page to export them.
+typedef enum { KIND_TOGGLE, KIND_CHOICE, KIND_PAGE, KIND_SLIDER, KIND_EXPORT } Kind;
+/* The first ones are tabs, in their order; PAGE_TOUCH is opened by a row. */
+enum { PAGE_VIDEO, PAGE_AUDIO, PAGE_CONTROLS, PAGE_EXPORT, TABS, PAGE_TOUCH = TABS };
+static const char *const g_tabs[TABS] = { "Video", "Audio", "Controls", "Export" };
+/* On a phone the player cannot get at the app's files, so the log can be exported there too.
  * -DRR_OPTIONS_PHONE=1 shows it in a PC build, to look at it. */
 #ifndef RR_OPTIONS_PHONE
 #ifdef __ANDROID__
@@ -28,23 +31,31 @@ typedef struct {
     const char *hint;
     int page;          /* where the row is */
     Kind kind;
-    int value;         /* the default until the file is read; toggle 0/1, slider 0..100, or the page to open */
+    int value;         /* the default until the file is read; toggle 0/1, slider 0..100, choice 0.., or the page to open */
 } Row;
 
 static Row g_rows[RR_OPT_COUNT] = {
-    { "widescreen", "Widescreen", "Races show more of the roadside. Experimental.", PAGE_MAIN, KIND_TOGGLE, 0 },
-    { NULL, "Volume", "Master, music and game sounds", PAGE_MAIN, KIND_PAGE, PAGE_VOLUME },
-    { NULL, "Customise touch controls", "Move the race buttons and change their size", PAGE_MAIN, KIND_PAGE, PAGE_TOUCH },
-    { NULL, "Export saves and log", "Copy them to the Download folder", PAGE_MAIN, KIND_PAGE, PAGE_FILES },
+    { "widescreen", "Widescreen", "Races show more of the roadside. Experimental.", PAGE_VIDEO, KIND_TOGGLE, 0 },
+    { "screen_filter", "Screen filter", "", PAGE_VIDEO, KIND_CHOICE, RR_FILTER_OFF },
+    { NULL, "Customise touch controls", "Move the race buttons and change their size", PAGE_CONTROLS, KIND_PAGE, PAGE_TOUCH },
 #if RR_OPTIONS_PHONE
-    { NULL, "Export saves", "Copy your saved games to the Download folder", PAGE_FILES, KIND_EXPORT, 0 },
+    { NULL, "Export saves", "Copy your saved games to the Download folder", PAGE_EXPORT, KIND_EXPORT, 0 },
 #else
-    { NULL, "Export saves", "Open the folder with your saved games", PAGE_MAIN, KIND_EXPORT, 0 },
+    { NULL, "Export saves", "Open the folder with your saved games", PAGE_EXPORT, KIND_EXPORT, 0 },
 #endif
-    { NULL, "Export log", "For problem reports. Shows your player name and server address.", PAGE_FILES, KIND_EXPORT, 0 },
-    { "volume_master", "Master", "", PAGE_VOLUME, KIND_SLIDER, 100 },
-    { "volume_music", "Music", "", PAGE_VOLUME, KIND_SLIDER, 100 },
-    { "volume_sounds", "Game sounds", "", PAGE_VOLUME, KIND_SLIDER, 100 },
+    { NULL, "Export log", "For problem reports. Shows your player name and server address.", PAGE_EXPORT, KIND_EXPORT, 0 },
+    { "volume_master", "General", "", PAGE_AUDIO, KIND_SLIDER, 100 },
+    { "volume_music", "Music", "", PAGE_AUDIO, KIND_SLIDER, 100 },
+    { "volume_sounds", "Game sounds", "", PAGE_AUDIO, KIND_SLIDER, 100 },
+};
+
+/* The choices of the screen filter, by RrFilter. */
+static const struct { const char *name, *hint; } g_filters[RR_FILTER_COUNT] = {
+    { "Off", "The picture as it always was" },
+    { "Sharp", "Crisp, even pixels that fill the screen" },
+    { "Scanlines", "Fine dark lines, like an old monitor" },
+    { "CRT", "Scanlines, colour stripes and a soft glow" },
+    { "CRT curved", "The same on a rounded glass tube" },
 };
 
 #define SETTINGS_FILE "port_options.txt"
@@ -55,7 +66,8 @@ static Row g_rows[RR_OPT_COUNT] = {
 #define DRAG_START 0.03f
 
 enum { HIT_NONE = -1, HIT_OUTSIDE = -2, HIT_PANEL = -3, HIT_DONE = -4, HIT_BACK = -5, /* 0.. = row */
-       HIT_RESET = -6, HIT_SIZE = -7, HIT_ALL = -8, HIT_BUTTON = -100 /* and below: touch control n = HIT_BUTTON - hit */ };
+       HIT_RESET = -6, HIT_SIZE = -7, HIT_ALL = -8, HIT_TAB = -20 /* and below: tab n = HIT_TAB - hit */,
+       HIT_BUTTON = -100 /* and below: touch control n = HIT_BUTTON - hit */ };
 
 typedef RrBox Box;
 
@@ -66,6 +78,7 @@ static int g_w, g_h, g_left, g_right;
 static float g_alpha;
 static int g_open;
 static int g_page;
+static int g_tab;              /* the tab used last, where the panel opens */
 static int g_dirty;
 static int g_held;             /* a pointer is pressed on the button or panel */
 static uint64_t g_held_id;
@@ -124,7 +137,7 @@ static void load(void)
         rr_touch_read(line, eq);
         for (i = 0; i < RR_OPT_COUNT; i++) {
             if (g_rows[i].key && strcmp(line, g_rows[i].key) == 0) {
-                int max = g_rows[i].kind == KIND_SLIDER ? 100 : 1;
+                int max = g_rows[i].kind == KIND_SLIDER ? 100 : g_rows[i].kind == KIND_CHOICE ? RR_FILTER_COUNT - 1 : 1;
                 int v = atoi(eq);
                 g_rows[i].value = v < 0 ? 0 : v > max ? max : v;
             }
@@ -259,7 +272,12 @@ static float unit(void)
 
 static int row_shown(int i, int page)
 {
-    return g_rows[i].page == page && (i != RR_OPT_TOUCH || g_touch) && (i != RR_OPT_FILES || RR_OPTIONS_PHONE);
+    return g_rows[i].page == page && (i != RR_OPT_LOG || RR_OPTIONS_PHONE);
+}
+
+static int tab_shown(int tab)
+{
+    return tab != PAGE_CONTROLS || g_touch;
 }
 
 /* Which place row i has on its page; for RR_OPT_COUNT, how many rows the open page has. */
@@ -293,7 +311,7 @@ static Box row_box(int i)
     Box p = panel_box();
     Box b;
     b.x = p.x + 3.0f * u;
-    b.y = p.y + (26.0f + 14.5f * (float)row_place(i)) * u;
+    b.y = p.y + (27.0f + 14.5f * (float)row_place(i)) * u;
     b.w = p.w - 6.0f * u;
     b.h = 13.5f * u;
     return b;
@@ -312,10 +330,33 @@ static Box done_box(void)
     return b;
 }
 
-static Box back_box(void)
+/* The tabs share the width of the rows. */
+static Box tab_box(int tab)
 {
-    Box b = done_box();
-    b.x = panel_box().x + 3.0f * unit();
+    float u = unit();
+    Box p = panel_box();
+    Box b;
+    int n = 0;
+    int at = 0;
+    int i;
+    for (i = 0; i < TABS; i++) {
+        at += i < tab && tab_shown(i);
+        n += tab_shown(i);
+    }
+    b.w = (p.w - 6.0f * u) / (float)n;
+    b.h = 11.0f * u;
+    b.x = p.x + 3.0f * u + b.w * (float)at;
+    b.y = p.y + 14.5f * u;
+    return b;
+}
+
+/* A piece of the picture with the chosen filter, as large as it is on the whole screen. */
+static Box preview_box(void)
+{
+    float u = unit();
+    Box b = row_box(RR_OPT_FILTER);
+    b.y += b.h + 1.5f * u;
+    b.h = done_box().y - 1.5f * u - b.y;
     return b;
 }
 
@@ -327,6 +368,16 @@ static Box track_box(int i)
     b.w -= 11.0f * u;
     b.y += 8.6f * u;
     b.h = 2.6f * u;
+    return b;
+}
+
+/* Around the arrow to the choice before; the rest of the row goes to the next one. */
+static Box choice_back_box(int i)
+{
+    float u = unit();
+    Box b = row_box(i);
+    b.x += b.w - 54.0f * u;
+    b.w = 12.0f * u;
     return b;
 }
 
@@ -434,8 +485,10 @@ static int panel_hit(float x, float y)
     if (in_box(done_box(), x, y)) {
         return HIT_DONE;
     }
-    if (g_page != PAGE_MAIN && in_box(back_box(), x, y)) {
-        return HIT_BACK;
+    for (i = 0; i < TABS; i++) {
+        if (tab_shown(i) && in_box(tab_box(i), x, y)) {
+            return HIT_TAB - i;
+        }
     }
     for (i = 0; i < RR_OPT_COUNT; i++) {
         if (row_shown(i, g_page) && in_box(row_box(i), x, y)) {
@@ -481,6 +534,9 @@ static void open_page(int page)
     int i;
     g_exported[0] = 0;
     g_page = page;
+    if (page < TABS) {
+        g_tab = page;
+    }
     for (i = 0; i < RR_OPT_COUNT && !row_shown(i, page); i++) {
     }
     g_sel = i;
@@ -513,20 +569,17 @@ int rr_options_is_open(void)
 void rr_options_close(void)
 {
     g_open = 0;
-    open_page(PAGE_MAIN);
     g_held = 0;
     g_dirty = 1;
 }
 
 void rr_options_back(void)
 {
-    if (g_page == PAGE_MAIN) {
+    if (g_page != PAGE_TOUCH) {
         rr_options_close();
     } else {
-        if (g_page == PAGE_TOUCH) {
-            rr_touch_edit_cancel();
-        }
-        open_page(PAGE_MAIN);
+        rr_touch_edit_cancel();
+        open_page(PAGE_CONTROLS);
         g_held = 0;
         g_dirty = 1;
     }
@@ -632,7 +685,7 @@ int rr_options_pointer(RrTouchKind kind, uint64_t id, float x, float y)
             save();
         } else if (!g_open) {
             g_open = 1;
-            open_page(PAGE_MAIN);
+            open_page(tab_shown(g_tab) ? g_tab : PAGE_VIDEO);
         } else if (panel_hit(px, py) == g_held_hit) {
             if (g_held_hit >= 0 && g_rows[g_held_hit].kind == KIND_PAGE) {
                 open_page(g_rows[g_held_hit].value);
@@ -647,6 +700,11 @@ int rr_options_pointer(RrTouchKind kind, uint64_t id, float x, float y)
                 } else {
                     export_saves();
                 }
+            } else if (g_held_hit >= 0 && g_rows[g_held_hit].kind == KIND_CHOICE) {
+                Row *row = &g_rows[g_held_hit];
+                int step = in_box(choice_back_box(g_held_hit), px, py) ? RR_FILTER_COUNT - 1 : 1;
+                row->value = (row->value + step) % RR_FILTER_COUNT;
+                save();
             } else if (g_held_hit >= 0) {
                 g_rows[g_held_hit].value = !g_rows[g_held_hit].value;
                 save();
@@ -660,12 +718,14 @@ int rr_options_pointer(RrTouchKind kind, uint64_t id, float x, float y)
             } else if (g_page == PAGE_TOUCH) {
                 if (g_held_hit == HIT_DONE) {
                     save();
-                    open_page(PAGE_MAIN);
+                    open_page(PAGE_CONTROLS);
                 } else {
                     g_marked = -1; /* a tap beside everything */
                 }
             } else if (g_held_hit == HIT_DONE) {
                 rr_options_close();
+            } else if (g_held_hit <= HIT_TAB && g_held_hit > HIT_BUTTON) {
+                open_page(HIT_TAB - g_held_hit);
             }
         }
     }
@@ -745,6 +805,20 @@ static void draw_meter(SDL_Renderer *r, Box t, float part)
     rr_style_rect(r, knob, rr_mint);
 }
 
+/* A small triangle that points left (-1) or right (1); x = its tip. */
+static void draw_step(SDL_Renderer *r, float x, float mid, float size, int way)
+{
+    SDL_Vertex v[3];
+    int i;
+    memset(v, 0, sizeof v);
+    for (i = 0; i < 3; i++) {
+        v[i].color = rr_yellow;
+        v[i].position.x = i ? x - (float)way * size * 0.75f : x;
+        v[i].position.y = mid + (i ? (i == 1 ? -0.5f : 0.5f) * size : 0.0f);
+    }
+    SDL_RenderGeometry(r, NULL, v, 3, NULL, 0);
+}
+
 static void draw_row(SDL_Renderer *r, int i)
 {
     const Row *row = &g_rows[i];
@@ -752,7 +826,8 @@ static void draw_row(SDL_Renderer *r, int i)
     Box b = row_box(i);
     int sel = g_sel == i;
     const SDL_FColor col = sel ? rr_yellow : rr_mint;
-    const char *hint = g_exported_row == i && g_exported[0] ? g_exported : row->hint;
+    const char *hint = g_exported_row == i && g_exported[0] ? g_exported
+                     : row->kind == KIND_CHOICE ? g_filters[row->value].hint : row->hint;
     char value[8] = "";
     rr_style_rect(r, b, rgba(0, 0, 0, g_held && g_held_hit == i ? 0.62f : 0.38f));
     if (sel) {
@@ -764,6 +839,15 @@ static void draw_row(SDL_Renderer *r, int i)
     } else if (row->kind == KIND_SLIDER) {
         snprintf(value, sizeof value, "%d%%", row->value);
         draw_meter(r, track_box(i), (float)row->value / 100.0f);
+    }
+    if (row->kind == KIND_CHOICE) { /* the value between two arrows */
+        const char *name = g_filters[row->value].name;
+        float left = choice_back_box(i).x + 3.0f * u;
+        float right = b.x + b.w - 3.0f * u;
+        draw_step(r, left, b.y + 4.4f * u, 4.2f * u, -1);
+        draw_step(r, right, b.y + 4.4f * u, 4.2f * u, 1);
+        rr_style_text(r, RR_FACE_BOLD, name, (left + right - rr_style_width(RR_FACE_BOLD, name, 7.4f * u)) * 0.5f,
+                      b.y + 4.4f * u, 7.4f * u, row->value ? col : rr_faint);
     }
     rr_style_text(r, RR_FACE_BODY, hint, b.x + 8.0f * u, b.y + 10.0f * u, 5.3f * u, rr_faint);
     rr_style_text(r, RR_FACE_BOLD, value, b.x + b.w - 3.0f * u - rr_style_width(RR_FACE_BOLD, value, 7.4f * u),
@@ -837,31 +921,80 @@ void rr_options_banner(const char *text, int ms)
     g_dirty = 1;
 }
 
-static void draw_panel(SDL_Renderer *r)
+static void draw_tab(SDL_Renderer *r, int tab)
 {
-    const char *title = g_page == PAGE_VOLUME ? "Volume" : g_page == PAGE_FILES ? "Export" : "Options";
+    float u = unit();
+    Box b = tab_box(tab);
+    Box line = { b.x + 0.4f * u, b.y + b.h - 0.9f * u, b.w - 0.8f * u, 0.9f * u };
+    int on = tab == g_page;
+    int held = g_held && g_held_hit == HIT_TAB - tab;
+    float size = 7.0f * u;
+    float w = rr_style_width(RR_FACE_BOLD, g_tabs[tab], size);
+    if (w > b.w - 4.0f * u) {
+        size *= (b.w - 4.0f * u) / w;
+        w = b.w - 4.0f * u;
+    }
+    b.x += 0.4f * u;
+    b.w -= 0.8f * u;
+    rr_style_rect(r, b, rgba(0, 0, 0, on || held ? 0.66f : 0.30f));
+    if (on) {
+        rr_style_rect(r, line, rr_orange);
+    }
+    rr_style_text(r, RR_FACE_BOLD, g_tabs[tab], b.x + (b.w - w) * 0.5f, b.y + b.h * 0.46f, size,
+                  on || held ? rr_yellow : rr_mint);
+}
+
+static void draw_preview(SDL_Renderer *r, SDL_Texture *picture, float scale)
+{
+    float u = unit();
+    Box b = preview_box();
+    Box edge = { b.x - 0.4f * u, b.y - 0.4f * u, b.w + 0.8f * u, b.h + 0.8f * u };
+    SDL_FRect src;
+    SDL_FRect dst = { b.x, b.y, b.w, b.h };
+    if (!picture || scale <= 0.0f || b.h < 8.0f * u) {
+        return;
+    }
+    src.w = SDL_floorf(SDL_min(b.w / scale, (float)picture->w));
+    src.h = SDL_floorf(SDL_min(b.h / scale, (float)picture->h));
+    dst.w = src.w * scale; /* a narrow picture leaves the sides free */
+    dst.h = src.h * scale;
+    dst.x += (b.w - dst.w) * 0.5f;
+    dst.y += (b.h - dst.h) * 0.5f;
+    src.x = SDL_floorf(((float)picture->w - src.w) * 0.5f);
+    src.y = SDL_floorf(((float)picture->h - src.h) * 0.5f);
+    rr_style_rect(r, edge, rgba(0, 0, 0, 1.0f));
+    if (!rr_filter_draw(r, RR_FILTER_PREVIEW, (RrFilter)g_rows[RR_OPT_FILTER].value, picture, src, dst)) {
+        SDL_RenderTexture(r, picture, &src, &dst);
+    }
+}
+
+static void draw_panel(SDL_Renderer *r, SDL_Texture *picture, float scale)
+{
     float u = unit();
     Box p = panel_box();
-    Box head = { 0.0f, p.y + 9.0f * u, 0.0f, 13.0f * u };
     Box strip = { 0.0f, done_box().y, (float)g_w, done_box().h };
     int i;
     rr_style_backdrop(r, g_w, g_h);
-    head.w = p.x + 17.0f * u + rr_style_width(RR_FACE_TITLE, title, 15.0f * u);
-    rr_style_rect(r, head, rgba(0, 0, 0, 0.5f));
-    rr_style_text(r, RR_FACE_TITLE, title, p.x + 8.0f * u, p.y + 12.5f * u, 15.0f * u, rr_orange);
+    rr_style_text(r, RR_FACE_TITLE, "Options", p.x + 5.0f * u, p.y + 7.5f * u, 12.0f * u, rr_orange);
+    for (i = 0; i < TABS; i++) {
+        if (tab_shown(i)) {
+            draw_tab(r, i);
+        }
+    }
     for (i = 0; i < RR_OPT_COUNT; i++) {
         if (row_shown(i, g_page)) {
             draw_row(r, i);
         }
     }
+    if (g_page == PAGE_VIDEO) {
+        draw_preview(r, picture, scale);
+        SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+    }
     rr_style_rect(r, strip, rgba(0, 0, 0, 0.55f));
     draw_item(r, done_box(), "Done", HIT_DONE);
-    if (g_page != PAGE_MAIN) {
-        draw_item(r, back_box(), "Back", HIT_BACK);
-    }
 }
 
-void rr_options_draw(SDL_Renderer *r)
+void rr_options_draw(SDL_Renderer *r, SDL_Texture *picture, float scale)
 {
     if (g_w <= 0 || (!g_open && g_alpha <= 0.0f && !g_banner[0])) {
         return;
@@ -870,7 +1003,7 @@ void rr_options_draw(SDL_Renderer *r)
     if (g_open && g_page == PAGE_TOUCH) {
         draw_touch_page(r);
     } else if (g_open) {
-        draw_panel(r);
+        draw_panel(r, picture, scale);
     } else {
         if (g_banner[0]) {
             draw_banner(r);

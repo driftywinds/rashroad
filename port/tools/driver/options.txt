@@ -1,4 +1,4 @@
-# options panel by touch: RR_TOUCH=1 RR_WINDOW_SIZE=1600x720; every page, then a race in widescreen
+# options panel by touch: RR_TOUCH=1 RR_WINDOW_SIZE=1600x720; every screen filter and every tab, then a race in widescreen
 6000 key down 32
 6100 key up 32
 0 text Electronic Arts
@@ -6,29 +6,41 @@
 900 key up 32
 3000 touch down 135 90
 3150 touch up 135 90
-5500 touch down 500 328
-6400 touch up 500 328
-8000 touch down 500 473
-8150 touch up 500 473
-10500 touch down 400 473
-10650 touch up 400 473
-13000 touch down 281 930
-13150 touch up 281 930
-15000 touch down 500 618
-15150 touch up 500 618
-17500 touch down 81 550
-17650 touch up 81 550
-20000 touch down 617 532
-20150 touch up 617 532
-23000 touch down 718 930
-23150 touch up 718 930
-25000 mouse move 60 431
-25500 mouse down 0
-25650 mouse up 0
-27500 mouse move 40 431
-28000 mouse down 0
-28150 mouse up 0
-30000 mouse move 40 431
-30500 mouse down 0
-30650 mouse up 0
-40000 touch down 919 800
+5500 touch down 500 338
+5650 touch up 500 338
+8000 touch down 769 483
+8150 touch up 769 483
+10500 touch down 769 483
+10650 touch up 769 483
+13000 touch down 769 483
+13150 touch up 769 483
+15500 touch down 769 483
+15650 touch up 769 483
+18000 touch down 570 483
+18150 touch up 570 483
+20500 touch down 429 200
+20650 touch up 429 200
+23000 touch down 600 350
+23150 touch up 600 350
+25500 touch down 571 200
+25650 touch up 571 200
+28000 touch down 500 328
+28150 touch up 500 328
+30500 touch down 500 532
+30650 touch up 500 532
+33000 touch down 714 200
+33150 touch up 714 200
+35500 touch down 286 200
+35650 touch up 286 200
+38000 touch down 718 930
+38150 touch up 718 930
+42000 mouse move 60 431
+42500 mouse down 0
+42650 mouse up 0
+44500 mouse move 40 431
+45000 mouse down 0
+45150 mouse up 0
+47000 mouse move 40 431
+47500 mouse down 0
+47650 mouse up 0
+57000 touch down 919 800

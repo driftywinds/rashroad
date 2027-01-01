@@ -3157,8 +3157,7 @@ void hle_user32_ShowWindow(Cpu *c)
     } else {
         w->visible = 1;
         if (!(w->style & UWS_CHILD)) {
-            rr_video_open((int)gdi_screen_width(), (int)gdi_screen_height(),
-                          w->title[0] ? w->title : "Road Rash");
+            rr_video_open((int)gdi_screen_width(), (int)gdi_screen_height(), "Road Rash");
         }
         (void)send_to_window(c, w, UW_MSG_SHOWWINDOW, 1, 0);
         (void)send_to_window(c, w, UW_MSG_SIZE, 0,
@@ -3319,9 +3318,7 @@ void hle_user32_SetWindowTextA(Cpu *c)
     }
     read_guest_str(ARG(1), tmp, sizeof(tmp));
     snprintf(w->title, sizeof(w->title), "%s", tmp);
-    if (!(w->style & UWS_CHILD)) {
-        rr_video_set_title(w->title);
-    }
+    /* The player's window keeps the name "Road Rash": the game calls its own window DigitalVideo. */
     invalidate_window(w);
     RET(1u, 2);
 }

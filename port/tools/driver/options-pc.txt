@@ -1,4 +1,4 @@
-# options panel by mouse: default PC window
+# options panel by mouse: default PC window; one step of the screen filter
 6000 key down 32
 6100 key up 32
 0 text Electronic Arts
@@ -7,7 +7,7 @@
 10000 window move 225 90
 12000 window down 225 90
 12100 window up 225 90
-15000 window down 500 328
-15100 window up 500 328
+15000 window down 955 483
+15100 window up 955 483
 18000 window down 860 930
 18100 window up 860 930

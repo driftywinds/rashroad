@@ -24,6 +24,7 @@ foreach ($e in $ExtraSources) { $sources.Add((Resolve-Path $e).Path) }
 if ($WithSDL) {
     $sources.Add((Join-Path $port 'platform\options.c'))
     $sources.Add((Join-Path $port 'platform\style.c'))
+    $sources.Add((Join-Path $port 'platform\screenfilter.c'))
     $sources.Add((Join-Path $port 'platform\touch.c'))
     $sdl = Join-Path $port 'third_party\SDL3-3.4.22\SDL3-3.4.22'
     $flags += @('-I', (Join-Path $sdl 'include'))

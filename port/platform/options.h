@@ -6,12 +6,12 @@
 #include <stdint.h>
 #include "touch.h"
 struct SDL_Renderer;
+struct SDL_Texture;
 
 typedef enum {
     RR_OPT_WIDESCREEN,
-    RR_OPT_VOLUME, /* opens the page with the three volumes */
+    RR_OPT_FILTER, /* an RrFilter, see screenfilter.h */
     RR_OPT_TOUCH,  /* opens the page for the touch controls; only on a touch device */
-    RR_OPT_FILES,  /* Android only: opens the page with the two exports */
     RR_OPT_EXPORT, /* Android: copies the saves to Download/Road Rash; PC: opens their folder */
     RR_OPT_LOG,    /* Android only: copies the log there too */
     RR_OPT_MASTER,
@@ -26,14 +26,15 @@ int rr_options_get(RrOption option);
 void rr_options_layout(int w, int h, int left, int right, float alpha, int touch);
 /* A line at the top of the screen for ms milliseconds, or until the next call when ms is 0. "" takes it away. */
 void rr_options_banner(const char *text, int ms);
-void rr_options_draw(struct SDL_Renderer *renderer);
+/* picture: the game's picture, for the preview of the screen filter; scale: its size on the screen. */
+void rr_options_draw(struct SDL_Renderer *renderer, struct SDL_Texture *picture, float scale);
 /* A finger or the mouse, in window coordinates from 0 to 1. Returns 1 when it was for the options. */
 int rr_options_pointer(RrTouchKind kind, uint64_t id, float x, float y);
 /* 1 when a press at this place would be for the options. */
 int rr_options_hit(float x, float y);
 int rr_options_is_open(void);
 void rr_options_close(void);
-/* Esc or Back: from a page to the first one, from there to the game. */
+/* Esc or Back: from the page for the touch controls to its tab, from a tab to the game. */
 void rr_options_back(void);
 /* 1 once after anything that changes the drawing. */
 int rr_options_take_dirty(void);

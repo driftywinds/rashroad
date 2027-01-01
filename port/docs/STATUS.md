@@ -1,4 +1,4 @@
-# Status (2026-12-31, v1.3.4)
+# Status (2027-01-01, v1.3.5)
 
 "Checked" means seen in a scripted run or a test on Windows x64. Older notes in `docs/hle/` describe
 earlier states; where they disagree, this file is current.
@@ -65,9 +65,22 @@ earlier states; where they disagree, this file is current.
   folder; check that the Android importer provides it.
 - On POSIX, guest memory is committed only by explicit `rr_mem_commit` calls (see `android/README.md`).
 
+## PC window
+Named "Road Rash" (the game names its own window DigitalVideo), with the icon of `tools/windows/game.rc`.
+
 ## Options panel
 Drawn over the finished picture; the game's code and data are untouched. To add an option, add a value to
-`RrOption` and a row to `g_rows` in `platform/options.c`. 
+`RrOption` and a row to `g_rows` in `platform/options.c`.
+Its pages are tabs: Video (widescreen, screen filter), Audio (three volumes), Controls (only on a touch device) and
+Export (saves; on Android also the log). It opens on the tab used last in this run.
+
+Screen filters (`platform/screenfilter.c`, `screen_filter=<0..4>` in `port_options.txt`, off by default) change only how
+the finished picture reaches the screen: Sharp, Scanlines, CRT, CRT curved. They are not shader programs but plain
+textures and blending, so every SDL renderer can show them, OpenGL ES on Android included; if a texture cannot be made
+the normal picture is shown. A tube has 240 scanlines whatever the window's size. With a filter on, the picture fills
+the window on a PC instead of growing in whole steps. The mouse follows the curve. libretro presets cannot be loaded.
+Seen with the Direct3D 11, OpenGL and software renderers at 1920x1080 and 1600x720; not yet on a phone.
+
 The panel, the banner and the touch controls are drawn with `platform/style.c`: the game's own fonts (`Text/*.dll`,
 which are TrueType files) and street picture (`Images/Street.rri`, a JPEG), read from the player's game folder when
 needed. None of it is in this repository. Without the files a bundled font and a plain backdrop are used.
@@ -141,7 +154,7 @@ save; `hle_new_game` clears the name and Save Game asks for one.
 On Android, Load Game opens the system's file chooser (`pickSave` in `RoadRashActivity`). `SaveProvider` offers
 `filesDir/saves` there and in the Files app as "Road Rash saved games"; a save from anywhere else is checked and
 copied in, never over another one. Without a file chooser the port's own list appears.
-Options > Export saves copies them all to `Download/Road Rash` through MediaStore (`SaveProvider.export`), replacing the
+Options > Export > Export saves copies them all to `Download/Road Rash` through MediaStore (`SaveProvider.export`), replacing the
 copies of an earlier export; a save of the game folder hidden by one of the same name becomes "<name> (game folder)".
 On a PC the entry opens the save folder. Up to v1.2.5 it failed: Windows refuses a `file:` address with `..` in it.
 On Android uninstalling removes the saves; Android 10 and later offer to keep them (`hasFragileUserData`).

@@ -6,8 +6,10 @@
 900 key up 32
 3000 touch down 135 90
 3100 touch up 135 90
-5000 touch down 500 640
-5100 touch up 500 640
+4200 touch down 571 200
+4300 touch up 571 200
+5000 touch down 500 338
+5100 touch up 500 338
 7000 window down 162 550
 7200 window move 250 500
 7400 window move 330 700
