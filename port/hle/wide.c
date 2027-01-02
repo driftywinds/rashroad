@@ -19,6 +19,8 @@
 #include "../runtime/mem.h"
 #include "video_internal.h"
 #include "wide.h"
+#include "api.h"
+#include "dash_tenths.h"
 extern void rr_net_race_call(Cpu *c, uint32_t target) __attribute__((weak)); /* net_race.c */
 extern void rr_net_fall_call(Cpu *c, uint32_t target) __attribute__((weak)); /* net_fall.c */
 
@@ -34,6 +36,8 @@ void hle_new_game(void); /* comdlg32.c */
 #define G_SKY_B      0x5cd4c8u
 #define G_SKY_RING   0x5ce340u
 #define G_SKY_HALF   0x5ce344u
+#define G_BIKE       0x5a69ecu /* the bike object; its int32 at +0x44 is the distance the dashboard shows */
+#define G_KM_MILES   0x5c4ed0u /* '1' = miles on the dashboard */
 
 static int g_margin;       /* of the frame being drawn; 0 = a normal frame */
 static int g_shown_margin; /* of the finished frame */
@@ -142,6 +146,26 @@ static void renderer_call(uint32_t target)
         if (s && c->gpr[1] == s->pixel_base) {
             rr_video_sides(s->bits, (int)s->pitch, (int)s->width, (int)s->height, g_shown_margin,
                            g_mem + rd32(c->gpr[4] + 4u));
+        }
+        break;
+    }
+    case 0x43f990u: { /* the dashboard's distance text (format 0x5059C8 "%02d%c%d"), from 0x45D6D0 only: ecx = format,
+         edx = the tenths (the byte 0x5CD3FD), [esp] = 0x45D871, [esp+4] = 10. The original's byte overflows in km
+         after 25.5 km: give the formatter the full value the byte was cut from. Counts for both dash sizes and
+         with widescreen off; the other caller of the format (0x43AED5) is left alone. */
+        uint32_t obj;
+        int32_t full, v;
+        if (!HLE_GUEST_OK(c->gpr[4], 8u) || rd32(c->gpr[4]) != 0x45d871u) {
+            break;
+        }
+        obj = rd32(G_BIKE);
+        if (!obj || !HLE_GUEST_OK(obj + 0x44u, 4u)) {
+            break;
+        }
+        full = rr_dash_tenths((int32_t)rd32(obj + 0x44u), g_mem[G_KM_MILES] == '1');
+        v = rr_dash_shown(full, (int32_t)c->gpr[2]);
+        if (v >= 0) {
+            c->gpr[2] = (uint32_t)v;
         }
         break;
     }

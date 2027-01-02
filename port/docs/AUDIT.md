@@ -188,6 +188,7 @@ The look and feel to protect while fixing the above:
 | 17 | Fixed | Compiled and run by the Linux tests on GitHub, and compiled for Android. |
 | 19 | Accepted | Of 533 sites 302 are padding. No path from the game was found to the rest; for the x87 maths that is not proof. A site that is reached ends the game with its address in the log. |
 | New | Fixed | Back, or closing the window, in the first multiplayer dialog crashed the game: before WSAStartup `gethostbyname("")` gave nothing and the game reads the result unchecked (0x456ba7). It now gives the local host. |
+| New | Fixed | The dashboard counted the distance from 00.0 again after 25.5 km: the original keeps the tenths in one byte (0x5cd3fd). Miles never get that far. |
 
 ## What was tested
 

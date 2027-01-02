@@ -34,7 +34,7 @@ if ($WithSDL) {
 }
 # The tests with their own build and run: style.c alone (test_banner_layout, always after the tests above), and the
 # SDL tests of the options panel and of the key handling (test_options_nav, test_keys_sdl), which need -WithSDL.
-$special = @('test_banner_layout', 'test_options_nav', 'test_keys_sdl')
+$special = @('test_banner_layout', 'test_dash_tenths', 'test_options_nav', 'test_keys_sdl')
 foreach ($test in $Tests) {
     if ($special -contains $test) { continue }
     $exe = Join-Path $dir "$test.exe"
@@ -128,4 +128,16 @@ if ($Tests -contains 'test_keys_sdl') {
     $env:PATH = $sdlLib + ';' + $env:PATH
     & $exe
     if ($LASTEXITCODE -ne 0) { throw "test_keys_sdl failed (exit $LASTEXITCODE)" }
+}
+
+# The dashboard's distance in tenths (0x45D290/0x45D6D0): port/hle/dash_tenths.h alone, no SDL needed.
+if ($Tests -contains 'test_dash_tenths') {
+    $exe = Join-Path $dir 'test_dash_tenths.exe'
+    if (Test-Path $exe) { Remove-Item -LiteralPath $exe -Force }
+    & $cc @('-std=c11', '-O1', '-g', '-Wall', '-Wextra', '-Werror', '-fsanitize=undefined', '-I', (Join-Path $port 'hle')) '-c' (Join-Path $dir 'test_dash_tenths.c') '-o' (Join-Path $bp 'test_dash_tenths.o')
+    if ($LASTEXITCODE -ne 0) { throw 'compile failed: test_dash_tenths.c' }
+    & $cc '-fsanitize=undefined' '-o' $exe (Join-Path $bp 'test_dash_tenths.o')
+    if ($LASTEXITCODE -ne 0) { throw 'link failed: test_dash_tenths' }
+    & $exe
+    if ($LASTEXITCODE -ne 0) { throw "test_dash_tenths failed (exit $LASTEXITCODE)" }
 }
