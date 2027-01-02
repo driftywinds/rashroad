@@ -4,6 +4,8 @@ Runs the PC version of Road Rash natively on Android phones and tablets, with to
 saved games and optional widescreen. It also runs on Windows, and the same code is meant to be carried to other
 platforms.
 
+[![Install With Decomp Buddy](https://decompbuddy.com/install-button.svg)](https://decompbuddy.com/games/road-rash-road-rash-decomp-pc-windows?install)
+
 ## You need to own the game
 
 **This repository and the app do not come with the game.** They are the framework that runs it: without your own
